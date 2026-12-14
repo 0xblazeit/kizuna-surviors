@@ -1,37 +1,36 @@
+import { computeLevelUpStatGains, computeNextLevelXP } from "@/lib/game-logic";
+import { maskWalletAddress } from "@/lib/validation";
 import BasePlayer from "./BasePlayer";
+
+const BLEND_MODE_ADD = 1;
 
 class MainPlayer extends BasePlayer {
   constructor(scene, x, y, texture, config = {}) {
-    // Set main player specific defaults
     const mainPlayerConfig = {
       maxHealth: 100,
-      moveSpeed: 2.69,
+      moveSpeed: 2.8,
       defense: 0,
       attackSpeed: 1,
       attackDamage: 10,
       scale: 1,
       trailTint: 0xff8c42,
-      clickDamage: 25,
       ...config,
     };
 
     super(scene, x, y, texture, mainPlayerConfig);
 
-    // Set sprite depth
     this.sprite.setDepth(10);
 
-    // Player specific properties
     this.isStaggered = false;
-    this.hitFlashDuration = 100;
+    this.hitFlashDuration = 120;
     this.isDead = false;
+    this.movementEnabled = true;
 
-    // Create health bar with proper spacing
     const spriteHeight = this.sprite.height * mainPlayerConfig.scale;
     const healthBarWidth = spriteHeight * 0.8;
-    const healthBarHeight = spriteHeight * 0.1;
+    const healthBarHeight = Math.max(5, spriteHeight * 0.1);
     const healthBarSpacing = spriteHeight * 0.4;
 
-    // Create a container for the health bar and username to keep components together
     this.healthBar = {
       width: healthBarWidth,
       height: healthBarHeight,
@@ -41,31 +40,19 @@ class MainPlayer extends BasePlayer {
       bar: scene.add.rectangle(0, 0, healthBarWidth, healthBarHeight, 0x00ff00),
     };
 
-    // Add username text below health bar
+    const label = scene.userInfo?.username || maskWalletAddress(scene.userInfo?.userAddress) || "";
     this.usernameText = scene.add
-      .text(
-        0,
-        healthBarHeight + 5,
-        scene.userInfo?.username ||
-          (scene.userInfo?.userAddress
-            ? `${scene.userInfo.userAddress.slice(0, 6)}...${scene.userInfo.userAddress.slice(-4)}`
-            : ""),
-        {
-          fontFamily: "VT323",
-          fontSize: "14px",
-          color: "#ffffff",
-        }
-      )
+      .text(0, healthBarHeight + 5, label, {
+        fontFamily: "VT323",
+        fontSize: "14px",
+        color: "#ffffff",
+      })
       .setOrigin(0.5, 0);
 
-    // Add components to container
     this.healthBar.container.add([this.healthBar.background, this.healthBar.bar, this.usernameText]);
-    this.healthBar.container.setDepth(1);
-
-    // Add a black border to make the health bar more visible
+    this.healthBar.container.setDepth(11);
     this.healthBar.background.setStrokeStyle(1, 0x000000);
 
-    // Main player specific properties
     this.experience = {
       current: 0,
       toNextLevel: 100,
@@ -76,211 +63,136 @@ class MainPlayer extends BasePlayer {
       gold: 0,
       items: [],
     };
-
-    this.clickDamage = mainPlayerConfig.clickDamage;
-
-    // Initialize movement variables
-    this.movementEnabled = true;
-    this.isMoving = false;
-    this.lastX = x;
-    this.lastY = y;
-
-    // Initialize player
-    this.initPlayer();
-  }
-
-  initPlayer() {
-    // Make sprite interactive
-    this.sprite.setInteractive();
-
-    // Add click handler
-    this.sprite.on("pointerdown", () => {
-      // Take configured click damage when clicked
-      const damageDealt = this.takeDamage(this.clickDamage);
-
-      // Play hit effects
-      if (!this.isStaggered) {
-        this.playHitEffects();
-      }
-    });
   }
 
   playHitEffects() {
+    if (this.isStaggered || this.isDead || !this.sprite || !this.sprite.active) return;
+
     this.isStaggered = true;
+    this.sprite.setTint(0xff6666);
 
-    // Store original tint
-    const originalTint = this.sprite.tintTopLeft;
-
-    // Flash white
-    this.sprite.setTint(0xffffff);
-
-    // Create a slight knockback/stagger effect
-    const staggerDistance = 10;
-    const staggerDuration = 100;
-
-    // Random direction for stagger
     const angle = Math.random() * Math.PI * 2;
-    const staggerX = Math.cos(angle) * staggerDistance;
-    const staggerY = Math.sin(angle) * staggerDistance;
+    const knockX = Math.cos(angle) * 6;
+    const knockY = Math.sin(angle) * 6;
 
-    // Create stagger animation that includes both sprite and health bar
     this.scene.tweens.add({
-      targets: [this.sprite, this.healthBar.container],
-      x: "+=" + staggerX,
-      y: "+=" + staggerY,
-      duration: staggerDuration / 2,
-      ease: "Quad.Out",
+      targets: this.sprite,
+      scaleX: this.sprite.scaleX * 0.9,
+      scaleY: this.sprite.scaleY * 0.9,
+      duration: 60,
       yoyo: true,
-      onComplete: () => {
-        // Reset position exactly to avoid drift
-        this.sprite.x -= staggerX;
-        this.sprite.y -= staggerY;
-        this.healthBar.container.setPosition(this.sprite.x, this.sprite.y + this.healthBar.spacing);
-      },
+      ease: "Quad.easeOut",
     });
 
-    // Reset tint after flash duration
+    const bounds = this.scene?.physics?.world?.bounds;
+    const targetX = this.sprite.x + knockX;
+    const targetY = this.sprite.y + knockY;
+    if (bounds) {
+      this.sprite.x = Math.min(Math.max(targetX, 20), bounds.width - 20);
+      this.sprite.y = Math.min(Math.max(targetY, 20), bounds.height - 20);
+    }
+
     this.scene.time.delayedCall(this.hitFlashDuration, () => {
-      this.sprite.setTint(originalTint);
+      if (this.sprite?.active && !this.isDead) {
+        this.sprite.clearTint();
+      }
       this.isStaggered = false;
     });
   }
 
-  updateHealthBar() {
-    super.updateHealthBar();
-  }
-
   handleMovement(input) {
+    if (this.isDead || !this.movementEnabled) return;
     super.handleMovement(input);
 
-    // Update health bar container position to follow player
-    if (this.healthBar) {
+    if (this.healthBar?.container && this.sprite) {
       this.healthBar.container.setPosition(this.sprite.x, this.sprite.y + this.healthBar.spacing);
     }
   }
 
   update() {
+    if (this.isDead || !this.sprite || !this.sprite.active) return;
     super.update();
-
-    // Check if player has moved
-    const hasMoved = this.lastX !== this.sprite.x || this.lastY !== this.sprite.y;
-
-    if (hasMoved) {
-      // Add trail effect if moving
-      const currentTime = Date.now();
-      if (currentTime - this.lastTrailTime >= this.trailConfig.spawnInterval) {
-        super.createTrailEffect();
-        this.lastTrailTime = currentTime;
-      }
-    }
-
-    // Update last position
-    this.lastX = this.sprite.x;
-    this.lastY = this.sprite.y;
-
-    // Update health bar position
-    if (this.healthBar) {
-      this.healthBar.container.setPosition(this.sprite.x, this.sprite.y + this.healthBar.spacing);
-    }
   }
 
   takeDamage(amount) {
-    // Don't process damage if already dead
-    if (this.isDead) return 0;
+    if (this.isDead || !this.sprite || !this.sprite.active) return 0;
 
-    // Get the raw damage before defense
-    const rawDamage = Math.max(1, Number(amount) || 0);
+    const rawDamage = Math.max(1, Number(amount) || 1);
+    const damageAfterDefense = super.takeDamage(rawDamage);
+    const blockedDamage = Math.max(0, Math.round(rawDamage) - damageAfterDefense);
 
-    // Call parent class takeDamage which applies defense and returns actual damage dealt
-    const damageAfterDefense = super.takeDamage(amount);
-
-    // Calculate how much damage was blocked by defense
-    const blockedDamage = rawDamage - damageAfterDefense;
-
-    // Show both the damage taken and blocked amount
-    if (damageAfterDefense > 0) {
+    if (damageAfterDefense > 0 && this.scene) {
       const damageText = this.scene.add
         .text(this.sprite.x, this.sprite.y - 20, `-${damageAfterDefense}`, {
           fontSize: "20px",
-          fill: "#ff0000",
+          fontFamily: "VT323",
+          fill: "#ff4444",
           stroke: "#000000",
           strokeThickness: 4,
         })
-        .setOrigin(0.5);
+        .setOrigin(0.5)
+        .setDepth(120);
 
-      // If any damage was blocked, show it
-      if (blockedDamage > 0) {
-        const blockedText = this.scene.add
-          .text(this.sprite.x + 20, this.sprite.y - 20, `(${blockedDamage} blocked)`, {
-            fontSize: "16px",
-            fill: "#00ff00",
-            stroke: "#000000",
-            strokeThickness: 4,
-          })
-          .setOrigin(0, 0.5);
-
-        // Animate the blocked text
-        this.scene.tweens.add({
-          targets: blockedText,
-          y: blockedText.y - 30,
-          alpha: 0,
-          duration: 1000,
-          ease: "Cubic.Out",
-          onComplete: () => {
-            blockedText.destroy();
-          },
-        });
-      }
-
-      // Animate the damage text
       this.scene.tweens.add({
         targets: damageText,
         y: damageText.y - 30,
         alpha: 0,
-        duration: 1000,
-        ease: "Cubic.Out",
+        duration: 800,
+        ease: "Cubic.easeOut",
         onComplete: () => {
-          damageText.destroy();
+          if (damageText.scene) damageText.destroy();
         },
       });
-    }
 
-    // Check for death
-    if (this.stats.currentHealth <= 0 && !this.isDead) {
-      this.isDead = true;
-      this.sprite.setTint(0x666666); // Darken the player sprite
-      this.movementEnabled = false; // Disable movement
+      if (blockedDamage > 0) {
+        const blockedText = this.scene.add
+          .text(this.sprite.x + 22, this.sprite.y - 20, `(${blockedDamage} blocked)`, {
+            fontSize: "16px",
+            fontFamily: "VT323",
+            fill: "#44ff88",
+            stroke: "#000000",
+            strokeThickness: 3,
+          })
+          .setOrigin(0, 0.5)
+          .setDepth(120);
 
-      // Add a slight random rotation and drift
-      const randomAngle = Phaser.Math.FloatBetween(-0.5, 0.5);
-      const randomVelocityX = Phaser.Math.FloatBetween(-20, 20);
-      const randomVelocityY = Phaser.Math.FloatBetween(-20, 20);
-
-      if (this.sprite.body) {
-        this.sprite.body.setAngularVelocity(randomAngle);
-        this.sprite.body.setVelocity(randomVelocityX, randomVelocityY);
-        this.sprite.body.setDrag(0.1);
+        this.scene.tweens.add({
+          targets: blockedText,
+          y: blockedText.y - 26,
+          alpha: 0,
+          duration: 800,
+          ease: "Cubic.easeOut",
+          onComplete: () => {
+            if (blockedText.scene) blockedText.destroy();
+          },
+        });
       }
-
-      // Call onDeath to handle cleanup and event emission
-      this.onDeath();
     }
 
     this.updateHealthBar();
+    this.scene?.updateStatsDisplay?.();
+
+    if (this.stats.currentHealth <= 0 && !this.isDead) {
+      // Mark dead BEFORE calling onDeath to guarantee single execution
+      this.isDead = true;
+      this.movementEnabled = false;
+      this.onDeath();
+    } else {
+      this.playHitEffects();
+    }
+
     return damageAfterDefense;
   }
 
   heal(amount) {
-    // Don't allow healing if dead
     if (this.isDead) return;
-
     super.heal(amount);
     this.updateHealthBar();
+    this.scene?.updateStatsDisplay?.();
   }
 
   onDeath() {
-    // Clean up all weapons and projectiles
-    if (this.scene.weapons) {
+    if (this.scene?.weapons) {
       this.scene.weapons.forEach((weapon) => {
         if (weapon && typeof weapon.destroy === "function") {
           weapon.destroy();
@@ -288,74 +200,80 @@ class MainPlayer extends BasePlayer {
       });
     }
 
-    // Clean up health bar
-    if (this.healthBar) {
+    if (this.healthBar?.container) {
       this.healthBar.container.destroy();
+      this.healthBar = null;
     }
 
-    // Emit death event
-    this.scene.events.emit("playerDeath", {
+    if (this.sprite) {
+      this.sprite.setTint(0x666666);
+      this.sprite.setActive(false);
+      if (this.sprite.body) {
+        this.sprite.body.setVelocity(0, 0);
+        this.sprite.body.enable = false;
+      }
+    }
+
+    this.scene?.events?.emit("playerDeath", {
       level: this.experience.level,
       gold: this.inventory.gold,
     });
-
-    super.onDeath();
   }
 
   gainXP(amount) {
-    this.experience.current += amount;
+    if (this.isDead) return;
+    const safeAmount = Math.max(0, Number(amount) || 0);
+    if (safeAmount === 0) return;
 
+    this.experience.current += safeAmount;
+
+    let leveledUp = false;
     while (this.experience.current >= this.experience.toNextLevel) {
       this.levelUp();
+      leveledUp = true;
     }
 
-    // Emit XP gained event
-    this.scene.events.emit("playerXPGained", {
+    this.scene?.events?.emit("playerXPGained", {
       current: this.experience.current,
       toNext: this.experience.toNextLevel,
       level: this.experience.level,
     });
+
+    if (leveledUp) {
+      this.showLevelUpEffect(() => {
+        if (!this.isDead && this.scene?.sys?.isActive()) {
+          this.scene.events.emit("showWeaponUpgradeMenu");
+        }
+      });
+    }
   }
 
   levelUp() {
-    this.experience.level++;
     this.experience.current -= this.experience.toNextLevel;
+    this.experience.level += 1;
+    this.experience.toNextLevel = computeNextLevelXP(this.experience.level);
 
-    // New XP curve: Base*(1.2^level) instead of linear 1.5x
-    // This makes early levels easier but maintains challenge
-    const baseXP = 100;
-    this.experience.toNextLevel = Math.floor(baseXP * Math.pow(1.2, this.experience.level));
+    const { healthIncrease, damageIncrease, defenseIncrease, speedIncrease } = computeLevelUpStatGains(
+      this.experience.level,
+    );
 
-    // Increase stats on level up with logarithmic scaling for better balance
-    const baseHealth = 10;
-    const baseDamage = 2;
-    const healthIncrease = Math.floor(baseHealth + Math.log(this.experience.level) * 3); // Logarithmic health scaling
-    const damageIncrease = Math.floor(baseDamage + Math.log(this.experience.level) * 0.8); // Logarithmic damage scaling
-    const defenseIncrease = Math.min(1, 0.2 + Math.floor(Math.log(this.experience.level) * 0.15)); // Logarithmic defense scaling
-    const speedIncrease = Math.min(0.1, 0.05 + Math.log(this.experience.level) * 0.01); // Subtle speed increase
-
-    // Apply stat increases
     this.stats.maxHealth += healthIncrease;
-    this.stats.currentHealth = this.stats.maxHealth; // Full heal on level up
-    this.updateHealthBar(); // Update health bar visually
-    this.stats.attackDamage += damageIncrease;
+    this.stats.currentHealth = this.stats.maxHealth;
+    this.stats.damage += damageIncrease;
+    this.stats.attackDamage = this.stats.damage;
     this.stats.defense += defenseIncrease;
     this.stats.moveSpeed += speedIncrease;
 
-    // Update stats display
-    this.scene.updateStatsDisplay();
-
-    // Show level up effect first, then smoothly transition to upgrade menu
-    this.showLevelUpEffect(() => {
-      // Add a brief pause before showing the menu
-      this.scene.time.delayedCall(10, () => {
-        this.scene.events.emit("showWeaponUpgradeMenu");
-      });
-    });
+    this.updateHealthBar();
+    this.scene?.updateStatsDisplay?.();
   }
 
   showLevelUpEffect(onComplete) {
-    // Create a flashy level up text with glow effect
+    if (!this.scene || !this.sprite?.active) {
+      onComplete?.();
+      return;
+    }
+
     const levelText = this.scene.add
       .text(this.sprite.x, this.sprite.y - 40, `LEVEL UP! ${this.experience.level}`, {
         fontSize: "32px",
@@ -364,100 +282,41 @@ class MainPlayer extends BasePlayer {
         stroke: "#000000",
         strokeThickness: 6,
       })
-      .setOrigin(0.5);
+      .setOrigin(0.5)
+      .setDepth(150);
 
-    // Add glow effect to text
-    levelText.setBlendMode(Phaser.BlendModes.ADD);
+    levelText.setBlendMode(BLEND_MODE_ADD);
 
-    // Create multiple lightning bolts with staggered timing
-    const totalBolts = 8;
-    const delayBetweenBolts = 50;
-    let completedBolts = 0;
+    const ring = this.scene.add.circle(this.sprite.x, this.sprite.y, 20, 0x00ffff, 0.25).setDepth(149);
+    ring.setStrokeStyle(3, 0x00ffff, 0.9);
 
-    const createLightningBolt = (i) => {
-      const angle = (i % 8) * 45 * (Math.PI / 180);
-      const distance = 70;
-      const endX = this.sprite.x + Math.cos(angle) * distance;
-      const endY = this.sprite.y + Math.sin(angle) * distance;
+    this.scene.tweens.add({
+      targets: ring,
+      scale: 4.5,
+      alpha: 0,
+      duration: 450,
+      ease: "Power2",
+      onComplete: () => {
+        if (ring.scene) ring.destroy();
+      },
+    });
 
-      // Create lightning line with enhanced glow
-      const lightning = this.scene.add.graphics();
-      lightning.lineStyle(4, 0x00ffff, 0.8); // Thicker line with slight transparency
-
-      // Create glow effect
-      const glow = this.scene.add.graphics();
-      glow.lineStyle(8, 0x00ffff, 0.3); // Wider, more transparent line for glow
-
-      // Generate zigzag points
-      const points = [];
-      const segments = 4;
-      for (let j = 0; j <= segments; j++) {
-        const t = j / segments;
-        const x = Phaser.Math.Linear(this.sprite.x, endX, t);
-        const y = Phaser.Math.Linear(this.sprite.y, endY, t);
-        // Add randomness to create zigzag
-        if (j !== 0 && j !== segments) {
-          points.push({
-            x: x + (Math.random() - 0.5) * 20,
-            y: y + (Math.random() - 0.5) * 20,
-          });
-        } else {
-          points.push({ x, y });
-        }
-      }
-
-      // Draw lightning and glow
-      lightning.beginPath();
-      glow.beginPath();
-      lightning.moveTo(points[0].x, points[0].y);
-      glow.moveTo(points[0].x, points[0].y);
-
-      for (let p = 1; p < points.length; p++) {
-        lightning.lineTo(points[p].x, points[p].y);
-        glow.lineTo(points[p].x, points[p].y);
-      }
-
-      lightning.strokePath();
-      glow.strokePath();
-
-      // Animate lightning with glow
-      this.scene.tweens.add({
-        targets: [lightning, glow],
-        alpha: { from: 1, to: 0 },
-        duration: 300,
-        ease: "Power2",
-        onComplete: () => {
-          lightning.destroy();
-          glow.destroy();
-          completedBolts++;
-
-          // If this was the last bolt, clean up and call onComplete
-          if (completedBolts === totalBolts) {
-            this.scene.tweens.add({
-              targets: levelText,
-              y: levelText.y - 20,
-              alpha: 0,
-              duration: 400,
-              ease: "Power2",
-              onComplete: () => {
-                levelText.destroy();
-                if (onComplete) onComplete();
-              },
-            });
-          }
-        },
-      });
-    };
-
-    // Create lightning bolts with staggered timing
-    for (let i = 0; i < totalBolts; i++) {
-      this.scene.time.delayedCall(i * delayBetweenBolts, () => createLightningBolt(i));
-    }
+    this.scene.tweens.add({
+      targets: levelText,
+      y: levelText.y - 30,
+      alpha: 0,
+      duration: 500,
+      ease: "Power2",
+      onComplete: () => {
+        if (levelText.scene) levelText.destroy();
+        onComplete?.();
+      },
+    });
   }
 
   collectGold(amount) {
-    this.inventory.gold += amount;
-    this.scene.events.emit("goldCollected", this.inventory.gold);
+    this.inventory.gold += Math.max(0, Number(amount) || 0);
+    this.scene?.events?.emit("goldCollected", this.inventory.gold);
   }
 
   getStats() {

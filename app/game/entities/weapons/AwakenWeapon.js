@@ -1,4 +1,7 @@
+import { distanceSquared } from "@/lib/game-logic";
 import { BaseWeapon } from "./BaseWeapon.js";
+
+const BLEND_MODE_ADD = 1;
 
 export class AwakenWeapon extends BaseWeapon {
   constructor(scene, player) {
@@ -7,67 +10,19 @@ export class AwakenWeapon extends BaseWeapon {
     this.description = "Stun enemies with awakening light";
     this.type = "magic";
 
-    // Level-up configurations
     this.levelConfigs = {
-      1: {
-        damage: 45,
-        cooldown: 5000,
-        range: 250,
-        targetCount: 1,
-        scale: 0.6,
-      },
-      2: {
-        damage: 75,
-        cooldown: 4800,
-        range: 275,
-        targetCount: 1,
-        scale: 0.65,
-      },
-      3: {
-        damage: 120,
-        cooldown: 4600,
-        range: 300,
-        targetCount: 2,
-        scale: 0.7,
-      },
-      4: {
-        damage: 180,
-        cooldown: 4400,
-        range: 325,
-        targetCount: 2,
-        scale: 0.75,
-      },
-      5: {
-        damage: 255,
-        cooldown: 4200,
-        range: 350,
-        targetCount: 3,
-        scale: 0.8,
-      },
-      6: {
-        damage: 345,
-        cooldown: 4000,
-        range: 375,
-        targetCount: 3,
-        scale: 0.85,
-      },
-      7: {
-        damage: 450,
-        cooldown: 3800,
-        range: 400,
-        targetCount: 4,
-        scale: 0.9,
-      },
-      8: {
-        damage: 570,
-        cooldown: 3600,
-        range: 450,
-        targetCount: 5,
-        scale: 1,
-      },
+      1: { damage: 45, cooldown: 5000, range: 250, targetCount: 1, scale: 0.6 },
+      2: { damage: 75, cooldown: 4800, range: 275, targetCount: 1, scale: 0.65 },
+      3: { damage: 120, cooldown: 4600, range: 300, targetCount: 2, scale: 0.7 },
+      4: { damage: 180, cooldown: 4400, range: 325, targetCount: 2, scale: 0.75 },
+      5: { damage: 255, cooldown: 4200, range: 350, targetCount: 3, scale: 0.8 },
+      6: { damage: 345, cooldown: 4000, range: 375, targetCount: 3, scale: 0.85 },
+      7: { damage: 450, cooldown: 3800, range: 400, targetCount: 4, scale: 0.9 },
+      8: { damage: 570, cooldown: 3600, range: 450, targetCount: 5, scale: 1 },
     };
 
     this.currentLevel = 1;
+    this.maxLevel = 8;
     this.updateStats(this.currentLevel);
   }
 
@@ -80,210 +35,145 @@ export class AwakenWeapon extends BaseWeapon {
   }
 
   levelUp() {
-    if (this.currentLevel >= 8) {
-      console.log("AwakenWeapon already at max level!");
-      return false;
-    }
-
+    if (this.currentLevel >= this.maxLevel) return false;
     this.currentLevel++;
     this.updateStats(this.currentLevel);
-    console.log(`AwakenWeapon leveled up to ${this.currentLevel}! New stats:`, this.stats);
     return true;
   }
 
   findTargets() {
-    // Get all enemies from the scene
     const enemies = this.scene.enemies || [];
+    const rangeSq = this.stats.range * this.stats.range;
+    const validTargets = [];
 
-    // Filter valid targets
-    const validTargets = enemies.filter((enemy) => {
-      // Skip if enemy is invalid
-      if (!enemy || !enemy.sprite || enemy.isDead) {
-        return false;
-      }
-
-      // Calculate distance
-      const distance = Phaser.Math.Distance.Between(
-        this.player.sprite.x,
-        this.player.sprite.y,
-        enemy.sprite.x,
-        enemy.sprite.y
-      );
-
-      // Check if enemy is in range
-      return distance <= this.stats.range;
-    });
-
-    // Return random targets up to the limit
-    return Phaser.Utils.Array.Shuffle(validTargets).slice(0, this.stats.targetCount);
-  }
-
-  createAwakenEffect(enemy) {
-    // Large eye symbol
-    const eye = this.scene.add.sprite(enemy.sprite.x, enemy.sprite.y, "weapon-awaken");
-    eye.setScale(0);
-    eye.setAlpha(1);
-    eye.setDepth(100);
-    eye.setBlendMode(Phaser.BlendModes.ADD);
-
-    // Main eye animation
-    this.scene.tweens.add({
-      targets: eye,
-      scale: { from: 0, to: this.stats.scale * 4 },
-      alpha: { from: 1, to: 0 },
-      duration: 3300,
-      ease: "Power2",
-      onComplete: () => eye.destroy(),
-    });
-
-    // Apply damage
-    const damage = this.stats.damage;
-    enemy.takeDamage(damage);
-
-    // Max level special effects
-    if (this.currentLevel === 8) {
-      // Create multiple orbiting eyes
-      const orbitingEyes = [];
-      const numEyes = 6;
-      for (let i = 0; i < numEyes; i++) {
-        const orbitEye = this.scene.add.sprite(enemy.sprite.x, enemy.sprite.y, "weapon-awaken");
-        orbitEye.setScale(0.3);
-        orbitEye.setAlpha(0.8);
-        orbitEye.setBlendMode(Phaser.BlendModes.ADD);
-        orbitingEyes.push(orbitEye);
-
-        // Create orbiting animation
-        const angle = (i / numEyes) * Math.PI * 2;
-        const radius = 100;
-
-        this.scene.tweens.add({
-          targets: orbitEye,
-          x: enemy.sprite.x + Math.cos(angle) * radius,
-          y: enemy.sprite.y + Math.sin(angle) * radius,
-          scale: 0,
-          alpha: 0,
-          duration: 1000,
-          ease: "Power2",
-          onComplete: () => orbitEye.destroy(),
-        });
-      }
-
-      // Additional damage wave
-      const nearbyEnemies = this.scene.enemies.filter((e) => {
-        if (!e || !e.sprite || e.isDead) return false;
-        const dist = Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, e.sprite.x, e.sprite.y);
-        return dist <= 150 && e !== enemy; // 150 pixel radius
-      });
-
-      // Apply chain damage to nearby enemies
-      nearbyEnemies.forEach((nearbyEnemy) => {
-        const chainDamage = Math.floor(damage * 0.5); // 50% of original damage
-        nearbyEnemy.takeDamage(chainDamage);
-
-        // Create chain eye effect
-        const chainEye = this.scene.add.sprite(enemy.sprite.x, enemy.sprite.y, "weapon-awaken");
-        chainEye.setScale(0.4);
-        chainEye.setAlpha(0.8);
-        chainEye.setBlendMode(Phaser.BlendModes.ADD);
-
-        this.scene.tweens.add({
-          targets: chainEye,
-          x: nearbyEnemy.sprite.x,
-          y: nearbyEnemy.sprite.y,
-          scale: 0.1,
-          alpha: 0,
-          duration: 400,
-          ease: "Power2",
-          onComplete: () => chainEye.destroy(),
-        });
-      });
-
-      // Create expanding eye rings
-      for (let i = 0; i < 3; i++) {
-        const ringEye = this.scene.add.sprite(enemy.sprite.x, enemy.sprite.y, "weapon-awaken");
-        ringEye.setScale(0.2);
-        ringEye.setAlpha(0.6);
-        ringEye.setBlendMode(Phaser.BlendModes.ADD);
-
-        this.scene.tweens.add({
-          targets: ringEye,
-          scale: 1.5 + i * 0.5,
-          alpha: 0,
-          duration: 800 + i * 200,
-          ease: "Power2",
-          onComplete: () => ringEye.destroy(),
-        });
-      }
-
-      // Stronger screen shake for max level
-      if (this.scene.cameras && this.scene.cameras.main) {
-        this.scene.cameras.main.shake(150, 0.008);
+    for (let i = 0; i < enemies.length; i++) {
+      const enemy = enemies[i];
+      if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) continue;
+      if (distanceSquared(this.player.sprite.x, this.player.sprite.y, enemy.sprite.x, enemy.sprite.y) <= rangeSq) {
+        validTargets.push(enemy);
       }
     }
 
-    // Apply powerful knockback
-    if (enemy.sprite && enemy.sprite.body) {
-      const angle = Math.atan2(enemy.sprite.y - eye.y, enemy.sprite.x - eye.x);
+    // Fisher-Yates shuffle
+    for (let i = validTargets.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [validTargets[i], validTargets[j]] = [validTargets[j], validTargets[i]];
+    }
 
-      const knockbackForce = this.currentLevel === 8 ? 400 : 300; // Enhanced knockback at max level
+    return validTargets.slice(0, this.stats.targetCount);
+  }
+
+  createAwakenEffect(enemy) {
+    if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) return;
+
+    // Cache position BEFORE takeDamage (which may kill/despawn enemy)
+    const targetX = enemy.sprite.x;
+    const targetY = enemy.sprite.y;
+    const damage = this.stats.damage;
+
+    const eye = this.scene.add.sprite(targetX, targetY, "weapon-awaken");
+    eye.setScale(0);
+    eye.setAlpha(1);
+    eye.setDepth(100);
+    eye.setBlendMode(BLEND_MODE_ADD);
+
+    this.scene.tweens.add({
+      targets: eye,
+      scale: { from: 0, to: this.stats.scale * 3.2 },
+      alpha: { from: 1, to: 0 },
+      duration: 1400,
+      ease: "Power2",
+      onComplete: () => {
+        if (eye.scene) eye.destroy();
+      },
+    });
+
+    enemy.takeDamage(damage);
+
+    // Push enemy away from player (not from eye which had zero delta!)
+    if (!enemy.isDead && enemy.active && enemy.sprite?.active && enemy.sprite.body && this.player?.sprite) {
+      const angle = Math.atan2(targetY - this.player.sprite.y, targetX - this.player.sprite.x);
+      const knockbackForce = this.currentLevel === this.maxLevel ? 320 : 220;
       enemy.sprite.body.velocity.x += Math.cos(angle) * knockbackForce;
       enemy.sprite.body.velocity.y += Math.sin(angle) * knockbackForce;
     }
 
-    // Create damage text
+    if (this.currentLevel === this.maxLevel) {
+      const chainRadiusSq = 150 * 150;
+      const enemies = this.scene.enemies || [];
+      const chainDamage = Math.floor(damage * 0.5);
+
+      for (let i = 0; i < enemies.length; i++) {
+        const nearbyEnemy = enemies[i];
+        if (
+          !nearbyEnemy ||
+          nearbyEnemy === enemy ||
+          nearbyEnemy.isDead ||
+          !nearbyEnemy.active ||
+          !nearbyEnemy.sprite?.active
+        ) {
+          continue;
+        }
+        if (distanceSquared(targetX, targetY, nearbyEnemy.sprite.x, nearbyEnemy.sprite.y) <= chainRadiusSq) {
+          const nx = nearbyEnemy.sprite.x;
+          const ny = nearbyEnemy.sprite.y;
+          nearbyEnemy.takeDamage(chainDamage);
+
+          const chainEye = this.scene.add.sprite(targetX, targetY, "weapon-awaken");
+          chainEye.setScale(0.35);
+          chainEye.setAlpha(0.75);
+          chainEye.setBlendMode(BLEND_MODE_ADD);
+          chainEye.setDepth(99);
+
+          this.scene.tweens.add({
+            targets: chainEye,
+            x: nx,
+            y: ny,
+            scale: 0.1,
+            alpha: 0,
+            duration: 350,
+            ease: "Power2",
+            onComplete: () => {
+              if (chainEye.scene) chainEye.destroy();
+            },
+          });
+        }
+      }
+
+      this.scene.cameras?.main?.shake(120, 0.006);
+    }
+
     const damageText = this.scene.add
-      .text(enemy.sprite.x, enemy.sprite.y - 40, damage.toString(), {
-        fontSize: this.currentLevel === 8 ? "40px" : "32px",
+      .text(targetX, targetY - 40, String(damage), {
+        fontSize: this.currentLevel === this.maxLevel ? "38px" : "30px",
         fontFamily: "VT323",
-        color: this.currentLevel === 8 ? "#FFD700" : "#ffffff", // Gold color for max level
+        color: this.currentLevel === this.maxLevel ? "#FFD700" : "#ffffff",
         stroke: "#000000",
-        strokeThickness: 6,
+        strokeThickness: 5,
         align: "center",
       })
       .setDepth(101)
       .setOrigin(0.5);
 
-    // Animate damage text
     this.scene.tweens.add({
       targets: damageText,
-      y: damageText.y - 60,
-      scale: { from: 1.5, to: 1 },
+      y: targetY - 90,
+      scale: { from: 1.4, to: 1 },
       alpha: { from: 1, to: 0 },
-      duration: 1000,
+      duration: 850,
       ease: "Power2",
-      onComplete: () => damageText.destroy(),
-    });
-
-    // Add impact effect
-    const impact = this.scene.add.sprite(enemy.sprite.x, enemy.sprite.y, "weapon-awaken");
-    impact.setScale(0.3);
-    impact.setTint(this.currentLevel === 8 ? 0xffd700 : 0xffffff); // Gold tint for max level
-    impact.setAlpha(0.8);
-
-    // Animate impact
-    this.scene.tweens.add({
-      targets: impact,
-      scale: this.currentLevel === 8 ? 2 : 1.5,
-      alpha: 0,
-      duration: 300,
-      ease: "Power2",
-      onComplete: () => impact.destroy(),
+      onComplete: () => {
+        if (damageText.scene) damageText.destroy();
+      },
     });
   }
 
   attack(time) {
-    // Set the last fired time
     this.lastFiredTime = time;
-
-    // Find targets
     const targets = this.findTargets();
-
-    // Process each target
-    targets.forEach((target, index) => {
-      if (target && target.sprite && !target.isDead) {
-        this.createAwakenEffect(target);
-      }
-    });
+    for (let i = 0; i < targets.length; i++) {
+      this.createAwakenEffect(targets[i]);
+    }
   }
 }
 

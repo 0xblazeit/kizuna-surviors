@@ -1,3 +1,4 @@
+import { distanceSquared } from "@/lib/game-logic";
 import { BaseWeapon } from "./BaseWeapon.js";
 
 class FlyingAxeWeapon extends BaseWeapon {
@@ -5,58 +6,54 @@ class FlyingAxeWeapon extends BaseWeapon {
     super(scene, player);
 
     this.name = "Reverb Reaper";
+    this.trailMaxSize = 6;
 
-    // Initialize trail container for level 8
-    this.trailPool = [];
-    this.trailMaxSize = 8;
-
-    // Level-up configurations
     this.levelConfigs = {
       1: {
-        damage: 8,
-        pierce: 1,
-        cooldown: 2500,
-        range: 400, // Updated range
-        speed: 200,
+        damage: 10,
+        pierce: 2,
+        cooldown: 2400,
+        range: 400,
+        speed: 220,
         rotationSpeed: 4,
         scale: 0.5,
-        orbitRadius: 120, // Increased orbit radius by 50
+        orbitRadius: 120,
         orbitSpeed: 2.5,
         projectileCount: 1,
       },
       2: {
-        damage: 13,
-        pierce: 1,
-        cooldown: 2200,
-        range: 420, // Updated range
-        speed: 220,
+        damage: 15,
+        pierce: 2,
+        cooldown: 2100,
+        range: 420,
+        speed: 240,
         rotationSpeed: 4.5,
         scale: 0.53,
-        orbitRadius: 135, // Increased orbit radius by 50
+        orbitRadius: 135,
         orbitSpeed: 2.7,
         projectileCount: 1,
       },
       3: {
-        damage: 21,
+        damage: 22,
         pierce: 2,
-        cooldown: 1900,
-        range: 450, // Updated range
-        speed: 240,
+        cooldown: 1850,
+        range: 450,
+        speed: 260,
         rotationSpeed: 5,
         scale: 0.56,
-        orbitRadius: 145, // Increased orbit radius by 50
+        orbitRadius: 145,
         orbitSpeed: 2.9,
         projectileCount: 2,
       },
       4: {
         damage: 34,
-        pierce: 2,
+        pierce: 3,
         cooldown: 1600,
-        range: 480, // Updated range
-        speed: 260,
+        range: 480,
+        speed: 280,
         rotationSpeed: 5.5,
         scale: 0.59,
-        orbitRadius: 155, // Increased orbit radius by 50
+        orbitRadius: 155,
         orbitSpeed: 3.1,
         projectileCount: 2,
       },
@@ -64,122 +61,118 @@ class FlyingAxeWeapon extends BaseWeapon {
         damage: 55,
         pierce: 3,
         cooldown: 1300,
-        range: 510, // Updated range
-        speed: 280,
+        range: 510,
+        speed: 300,
         rotationSpeed: 6,
         scale: 0.62,
-        orbitRadius: 165, // Increased orbit radius by 50
+        orbitRadius: 165,
         orbitSpeed: 3.3,
         projectileCount: 3,
       },
       6: {
-        damage: 89,
+        damage: 85,
         pierce: 3,
-        cooldown: 1000,
-        range: 540, // Updated range
-        speed: 300,
+        cooldown: 1050,
+        range: 540,
+        speed: 320,
         rotationSpeed: 6.5,
         scale: 0.65,
-        orbitRadius: 175, // Increased orbit radius by 50
+        orbitRadius: 175,
         orbitSpeed: 3.5,
         projectileCount: 3,
       },
       7: {
-        damage: 144,
+        damage: 130,
         pierce: 4,
-        cooldown: 800,
-        range: 570, // Updated range
-        speed: 320,
+        cooldown: 850,
+        range: 570,
+        speed: 340,
         rotationSpeed: 7,
         scale: 0.68,
-        orbitRadius: 185, // Increased orbit radius by 50
+        orbitRadius: 185,
         orbitSpeed: 3.7,
         projectileCount: 4,
       },
       8: {
-        damage: 233,
+        damage: 210,
         pierce: 4,
-        cooldown: 600,
-        range: 600, // Updated range
-        speed: 340,
+        cooldown: 650,
+        range: 600,
+        speed: 360,
         rotationSpeed: 7.5,
         scale: 0.71,
-        orbitRadius: 195, // Increased orbit radius by 50
+        orbitRadius: 195,
         orbitSpeed: 3.9,
         projectileCount: 5,
-        orbitCount: 3,
-        orbitSpread: 120,
         maxOrbitTime: 2.0,
-        trailAlpha: 0.6,
-        trailScale: 0.95,
-        trailSpacing: 0.05,
+        trailAlpha: 0.55,
+        trailScale: 0.94,
+        trailSpacing: 0.06,
         glowTint: 0xffff99,
         isMaxLevel: true,
       },
     };
 
-    // Calculate pool size based on maximum possible projectiles and safety margin
-    const maxProjectiles = Math.max(...Object.values(this.levelConfigs).map((config) => config.projectileCount));
+    const maxProjectiles = Math.max(...Object.values(this.levelConfigs).map((c) => c.projectileCount));
     this.projectilePool = {
       objects: [],
-      maxSize: maxProjectiles * 2, // Safety margin of 2x
-
+      maxSize: maxProjectiles * 2,
       get() {
         return this.objects.find((obj) => !obj.active);
       },
-
       return(proj) {
         if (!proj) return;
         proj.active = false;
-        if (proj.sprite) {
+        proj.hitEnemies.clear();
+        proj.trailPositions = [];
+        if (proj.sprite?.scene) {
           proj.sprite.setActive(false).setVisible(false);
-          // Hide trail sprites for level 8
+          if (proj.sprite.body) {
+            proj.sprite.body.setVelocity(0, 0);
+            proj.sprite.body.enable = false;
+          }
           if (proj.trailSprites) {
-            proj.trailSprites.forEach((sprite) => {
-              sprite.setActive(false).setVisible(false);
+            proj.trailSprites.forEach((s) => {
+              if (s?.scene) s.setActive(false).setVisible(false);
             });
           }
         }
       },
     };
 
-    // Initialize at level 1
     this.currentLevel = 1;
     this.maxLevel = 8;
     this.stats = { ...this.levelConfigs[1] };
-    this.lastFiredTime = 0;
-
     this.createProjectilePool();
   }
 
   createProjectilePool() {
-    // Clear existing pool
     this.projectilePool.objects.forEach((proj) => {
-      if (proj.sprite) {
-        if (proj.trailSprites) {
-          proj.trailSprites.forEach((sprite) => sprite.destroy());
-        }
-        proj.sprite.destroy();
+      if (proj.trailSprites) {
+        proj.trailSprites.forEach((s) => {
+          if (s?.scene) s.destroy();
+        });
       }
+      if (proj.sprite?.scene) proj.sprite.destroy();
     });
     this.projectilePool.objects = [];
 
-    // Create new projectiles
     for (let i = 0; i < this.projectilePool.maxSize; i++) {
-      const sprite = this.scene.physics.add.sprite(0, 0, "weapon-axe-projectile");
+      const sprite = this.scene.physics.add.sprite(-1000, -1000, "weapon-axe-projectile");
       sprite.setScale(this.stats.scale);
       sprite.setDepth(5);
       sprite.setVisible(false);
       sprite.setActive(false);
-      sprite.body.setSize(sprite.width * 0.6, sprite.height * 0.6);
+      if (sprite.body) {
+        sprite.body.setSize(sprite.width * 0.6, sprite.height * 0.6);
+        sprite.body.enable = false;
+      }
 
       let trailSprites = null;
-
-      // Create trail sprites for level 8
-      if (this.currentLevel === 8) {
+      if (this.currentLevel === this.maxLevel) {
         trailSprites = [];
         for (let j = 0; j < this.trailMaxSize; j++) {
-          const trailSprite = this.scene.add.sprite(0, 0, "weapon-axe-projectile");
+          const trailSprite = this.scene.add.sprite(-1000, -1000, "weapon-axe-projectile");
           trailSprite.setDepth(4);
           trailSprite.setScale(this.stats.scale);
           trailSprite.setActive(false).setVisible(false);
@@ -200,27 +193,27 @@ class FlyingAxeWeapon extends BaseWeapon {
         orbitTime: 0,
         trailPositions: [],
         lastTrailTime: 0,
+        targetEnemy: null,
         hitEnemies: new Set(),
       });
     }
   }
 
   fireProjectile(angleOffset = 0) {
-    // First check if we're already at max projectiles
     const currentActiveCount = this.projectilePool.objects.filter((p) => p.active).length;
-    if (currentActiveCount >= this.stats.projectileCount) {
-      return;
-    }
+    if (currentActiveCount >= this.stats.projectileCount) return;
 
     const proj = this.projectilePool.get();
-    if (!proj) return;
+    if (!proj?.sprite?.scene || !this.player?.sprite) return;
 
     const player = this.player.sprite;
-
-    // Reset all properties to ensure clean state
     proj.active = true;
     proj.sprite.setActive(true).setVisible(true);
-    proj.sprite.body.enable = true; // Enable physics body
+    if (proj.sprite.body) {
+      proj.sprite.body.enable = true;
+      proj.sprite.body.setVelocity(0, 0);
+    }
+
     proj.pierceCount = this.stats.pierce;
     proj.phase = "orbit";
     proj.startX = player.x;
@@ -230,71 +223,58 @@ class FlyingAxeWeapon extends BaseWeapon {
     proj.rotation = 0;
     proj.trailPositions = [];
     proj.lastTrailTime = 0;
+    proj.targetEnemy = null;
     proj.hitEnemies.clear();
 
-    // Set initial position
     const radius = this.stats.orbitRadius;
-    const startX = player.x + Math.cos(angleOffset) * radius;
-    const startY = player.y + Math.sin(angleOffset) * radius;
-    proj.sprite.setPosition(startX, startY);
+    proj.sprite.setPosition(player.x + Math.cos(angleOffset) * radius, player.y + Math.sin(angleOffset) * radius);
     proj.sprite.setScale(this.stats.scale);
-    proj.sprite.body.setVelocity(0, 0);
   }
 
   findClosestEnemy(x, y) {
-    const enemies = this.scene.enemies
-      ? this.scene.enemies.filter((e) => {
-          return e && e.sprite && e.sprite.active && !e.isDead;
-        })
-      : [];
-
+    const enemies = this.scene.enemies || [];
     let closest = null;
-    let closestDist = Infinity;
+    let closestDistSq = Infinity;
 
-    enemies.forEach((enemy) => {
-      const dist = Phaser.Math.Distance.Between(x, y, enemy.sprite.x, enemy.sprite.y);
-      if (dist < closestDist) {
+    for (let i = 0; i < enemies.length; i++) {
+      const enemy = enemies[i];
+      if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) continue;
+      const distSq = distanceSquared(x, y, enemy.sprite.x, enemy.sprite.y);
+      if (distSq < closestDistSq) {
         closest = enemy;
-        closestDist = dist;
+        closestDistSq = distSq;
       }
-    });
+    }
 
     return closest;
   }
 
   update(time, delta) {
-    if (!super.update(time, delta)) {
-      return;
-    }
+    if (!super.update(time, delta)) return;
 
-    if (time - this.lastFiredTime >= this.stats.cooldown) {
-      this.attack(time);
-    }
+    const step = delta / 1000;
+    const enemies = this.scene.enemies || [];
+    const hitRadiusSq = 46 * 46;
 
-    this.projectilePool.objects.forEach((proj) => {
-      if (!proj.active || !proj.sprite || !proj.sprite.active) return;
+    for (let p = 0; p < this.projectilePool.objects.length; p++) {
+      const proj = this.projectilePool.objects[p];
+      if (!proj.active || !proj.sprite?.active) continue;
 
-      // Update rotation
-      proj.rotation += this.stats.rotationSpeed * (delta / 1000);
+      proj.rotation += this.stats.rotationSpeed * step;
       proj.sprite.setRotation(proj.rotation);
 
-      // Update projectile position based on phase
       switch (proj.phase) {
-        case "orbit":
-          // Update orbit time
-          proj.orbitTime += delta / 1000;
-
-          // Update player reference position
+        case "orbit": {
+          proj.orbitTime += step;
           proj.startX = this.player.sprite.x;
           proj.startY = this.player.sprite.y;
+          proj.orbitAngle += this.stats.orbitSpeed * step;
 
-          // Calculate orbit position
-          proj.orbitAngle += this.stats.orbitSpeed * (delta / 1000);
-          const orbitX = proj.startX + Math.cos(proj.orbitAngle) * this.stats.orbitRadius;
-          const orbitY = proj.startY + Math.sin(proj.orbitAngle) * this.stats.orbitRadius;
-          proj.sprite.setPosition(orbitX, orbitY);
+          proj.sprite.setPosition(
+            proj.startX + Math.cos(proj.orbitAngle) * this.stats.orbitRadius,
+            proj.startY + Math.sin(proj.orbitAngle) * this.stats.orbitRadius,
+          );
 
-          // Check if orbit time exceeded and handle transition
           if (proj.orbitTime >= (this.stats.maxOrbitTime || 2.0)) {
             const closestEnemy = this.findClosestEnemy(proj.sprite.x, proj.sprite.y);
             if (closestEnemy) {
@@ -305,95 +285,56 @@ class FlyingAxeWeapon extends BaseWeapon {
             }
           }
           break;
-
-        case "seeking":
+        }
+        case "seeking": {
           if (
             !proj.targetEnemy ||
-            !proj.targetEnemy.sprite ||
-            !proj.targetEnemy.sprite.active ||
-            proj.targetEnemy.isDead
+            proj.targetEnemy.isDead ||
+            !proj.targetEnemy.active ||
+            !proj.targetEnemy.sprite?.active
           ) {
             proj.phase = "return";
             break;
           }
-
-          // Calculate direction to target
-          const dx = proj.targetEnemy.sprite.x - proj.sprite.x;
-          const dy = proj.targetEnemy.sprite.y - proj.sprite.y;
-          const angle = Math.atan2(dy, dx);
-
-          // Update velocity
-          const velocity = {
-            x: Math.cos(angle) * this.stats.speed,
-            y: Math.sin(angle) * this.stats.speed,
-          };
-          proj.sprite.body.setVelocity(velocity.x, velocity.y);
-          break;
-
-        case "return":
-          // Calculate direction to player
-          const toPlayerX = this.player.x - proj.sprite.x;
-          const toPlayerY = this.player.y - proj.sprite.y;
-          const toPlayerAngle = Math.atan2(toPlayerY, toPlayerX);
-
-          // Update velocity
-          const returnVelocity = {
-            x: Math.cos(toPlayerAngle) * this.stats.speed,
-            y: Math.sin(toPlayerAngle) * this.stats.speed,
-          };
-          proj.sprite.body.setVelocity(returnVelocity.x, returnVelocity.y);
-
-          // Check if returned to player
-          const distanceToPlayer = Phaser.Math.Distance.Between(
-            this.player.x,
-            this.player.y,
-            proj.sprite.x,
-            proj.sprite.y
+          const angle = Math.atan2(
+            proj.targetEnemy.sprite.y - proj.sprite.y,
+            proj.targetEnemy.sprite.x - proj.sprite.x,
           );
-
-          if (distanceToPlayer < 20) {
+          proj.sprite.body?.setVelocity(Math.cos(angle) * this.stats.speed, Math.sin(angle) * this.stats.speed);
+          break;
+        }
+        case "return": {
+          const toPlayerAngle = Math.atan2(this.player.y - proj.sprite.y, this.player.x - proj.sprite.x);
+          proj.sprite.body?.setVelocity(
+            Math.cos(toPlayerAngle) * this.stats.speed,
+            Math.sin(toPlayerAngle) * this.stats.speed,
+          );
+          if (distanceSquared(this.player.x, this.player.y, proj.sprite.x, proj.sprite.y) < 24 * 24) {
             this.deactivateProjectile(proj);
           }
           break;
+        }
       }
 
-      // Level 8 trail and glow effect
-      if (this.currentLevel === 8) {
-        // Update main sprite glow effect
+      if (!proj.active) continue;
+
+      if (this.currentLevel === this.maxLevel && proj.trailSprites) {
         proj.sprite.setTint(this.stats.glowTint);
-
-        // Update trail positions
-        const trailSprites = proj.trailSprites;
-
-        // Store current position and rotation
-        if (time - (proj.lastTrailTime || 0) >= this.stats.trailSpacing * 1000) {
-          proj.trailPositions.unshift({
-            x: proj.sprite.x,
-            y: proj.sprite.y,
-            rotation: proj.rotation,
-            time: time,
-          });
+        if (time - proj.lastTrailTime >= this.stats.trailSpacing * 1000) {
+          proj.trailPositions.unshift({ x: proj.sprite.x, y: proj.sprite.y, rotation: proj.rotation });
           proj.lastTrailTime = time;
-
-          // Limit trail length
           if (proj.trailPositions.length > this.trailMaxSize) {
             proj.trailPositions.pop();
           }
         }
-
-        // Update trail sprites
-        trailSprites.forEach((trailSprite, i) => {
+        proj.trailSprites.forEach((trailSprite, i) => {
           if (i < proj.trailPositions.length) {
             const pos = proj.trailPositions[i];
             trailSprite.setActive(true).setVisible(true);
             trailSprite.setPosition(pos.x, pos.y);
             trailSprite.setRotation(pos.rotation);
-
-            // Calculate fade and scale based on position in trail
-            const fadeRatio = 1 - i / this.trailMaxSize;
-            const scaleRatio = Math.pow(this.stats.trailScale, i);
-            trailSprite.setAlpha(this.stats.trailAlpha * fadeRatio);
-            trailSprite.setScale(proj.sprite.scale * scaleRatio);
+            trailSprite.setAlpha(this.stats.trailAlpha * (1 - i / this.trailMaxSize));
+            trailSprite.setScale(proj.sprite.scale * this.stats.trailScale ** i);
             trailSprite.setTint(this.stats.glowTint);
           } else {
             trailSprite.setActive(false).setVisible(false);
@@ -401,188 +342,103 @@ class FlyingAxeWeapon extends BaseWeapon {
         });
       }
 
-      // Check for enemy collisions
-      const enemies = this.scene.enemies
-        ? this.scene.enemies.filter((e) => {
-            return e && e.sprite && e.sprite.active && !e.isDead;
-          })
-        : [];
+      // Enforce per-throw hitEnemies Set so each enemy isn't struck 60 times/sec
+      if (proj.pierceCount > 0) {
+        for (let i = 0; i < enemies.length; i++) {
+          if (!proj.active || proj.pierceCount <= 0) break;
+          const enemy = enemies[i];
+          if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) continue;
+          if (proj.hitEnemies.has(enemy.id)) continue;
 
-      enemies.forEach((enemy) => {
-        if (proj.active && proj.pierceCount > 0) {
-          const distance = Phaser.Math.Distance.Between(proj.sprite.x, proj.sprite.y, enemy.sprite.x, enemy.sprite.y);
-
-          // Collision thresholds
-          const projRadius = 25;
-          const enemyRadius = 25;
-          const collisionThreshold = projRadius + enemyRadius;
-
-          if (distance < collisionThreshold) {
+          if (distanceSquared(proj.sprite.x, proj.sprite.y, enemy.sprite.x, enemy.sprite.y) < hitRadiusSq) {
+            proj.hitEnemies.add(enemy.id);
             this.handleHit(enemy, proj);
           }
         }
-      });
-    });
-  }
-
-  handleHit(enemy, proj) {
-    if (!enemy || !enemy.sprite || !enemy.sprite.active || enemy.isDead) {
-      return;
-    }
-
-    // Apply damage
-    enemy.takeDamage(this.stats.damage, proj.sprite.x, proj.sprite.y);
-
-    // Create hit effect
-    this.createHitEffect(enemy, proj);
-
-    // Reduce pierce count
-    proj.pierceCount--;
-
-    // If no more pierce, start return phase
-    if (proj.pierceCount <= 0) {
-      proj.phase = "return";
-      const angle = Math.atan2(this.player.y - proj.sprite.y, this.player.x - proj.sprite.x);
-      const velocity = {
-        x: Math.cos(angle) * this.stats.speed,
-        y: Math.sin(angle) * this.stats.speed,
-      };
-      proj.sprite.body.setVelocity(velocity.x, velocity.y);
-    }
-  }
-
-  createHitEffect(enemy, proj) {
-    // Create a hit flash
-    const flash = this.scene.add.sprite(proj.sprite.x, proj.sprite.y, "weapon-axe-projectile");
-    flash.setScale(this.stats.scale * 1.5);
-    flash.setAlpha(0.6);
-    flash.setTint(0xffffff);
-
-    this.scene.tweens.add({
-      targets: flash,
-      alpha: 0,
-      scale: this.stats.scale * 2,
-      duration: 200,
-      ease: "Power2",
-      onComplete: () => flash.destroy(),
-    });
-
-    // Add sparks effect at max level
-    if (this.currentLevel === this.maxLevel) {
-      for (let i = 0; i < 8; i++) {
-        const angle = (i / 8) * Math.PI * 2;
-        const spark = this.scene.add.sprite(proj.sprite.x, proj.sprite.y, "weapon-axe-projectile");
-        spark.setScale(this.stats.scale * 0.3);
-        spark.setAlpha(0.8);
-        spark.setTint(0xffa500);
-
-        const distance = 50;
-        const endX = proj.sprite.x + Math.cos(angle) * distance;
-        const endY = proj.sprite.y + Math.sin(angle) * distance;
-
-        this.scene.tweens.add({
-          targets: spark,
-          x: endX,
-          y: endY,
-          alpha: 0,
-          scale: 0,
-          duration: 300,
-          ease: "Power2",
-          onComplete: () => spark.destroy(),
-        });
       }
     }
   }
 
+  handleHit(enemy, proj) {
+    if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) return;
+
+    const projX = proj.sprite.x;
+    const projY = proj.sprite.y;
+    enemy.takeDamage(this.stats.damage, projX, projY);
+    this.createHitEffect(projX, projY);
+
+    proj.pierceCount--;
+    if (proj.pierceCount <= 0) {
+      proj.phase = "return";
+      const angle = Math.atan2(this.player.y - projY, this.player.x - projX);
+      proj.sprite.body?.setVelocity(Math.cos(angle) * this.stats.speed, Math.sin(angle) * this.stats.speed);
+    }
+  }
+
+  createHitEffect(x, y) {
+    if (!this.scene?.sys?.isActive()) return;
+
+    const flash = this.scene.add.sprite(x, y, "weapon-axe-projectile");
+    flash.setScale(this.stats.scale * 1.3);
+    flash.setAlpha(0.6);
+    flash.setTint(0xffffff);
+    flash.setDepth(9);
+
+    this.scene.tweens.add({
+      targets: flash,
+      alpha: 0,
+      scale: this.stats.scale * 1.8,
+      duration: 180,
+      ease: "Power2",
+      onComplete: () => {
+        if (flash.scene) flash.destroy();
+      },
+    });
+  }
+
   deactivateProjectile(proj) {
-    if (!proj) return;
-
-    // Ensure the sprite is properly cleaned up
-    if (proj.sprite) {
-      proj.sprite.body.enable = false; // Disable physics body
-      proj.sprite.setActive(false).setVisible(false);
-      proj.sprite.body.setVelocity(0, 0);
-    }
-
-    // Clean up trail sprites for level 8
-    if (this.currentLevel === 8 && proj.trailSprites) {
-      proj.trailSprites.forEach((sprite) => {
-        sprite.setActive(false).setVisible(false);
-      });
-    }
-
-    // Reset all properties
-    proj.active = false;
-    proj.phase = "orbit";
-    proj.orbitTime = 0;
-    proj.hitEnemies.clear();
-    proj.trailPositions = [];
-
     this.projectilePool.return(proj);
   }
 
   attack(time) {
     this.lastFiredTime = time;
 
-    // First, clean up any stuck projectiles
-    this.projectilePool.objects.forEach((proj) => {
-      if (proj.active && proj.phase === "orbit" && proj.orbitTime >= (this.stats.maxOrbitTime || 2.0)) {
-        this.deactivateProjectile(proj);
-      }
-    });
-
-    // Count current active projectiles
     const currentActiveCount = this.projectilePool.objects.filter((p) => p.active).length;
-
-    // Only fire new projectiles if we're under the projectile count limit
     const availableSlots = this.stats.projectileCount - currentActiveCount;
     if (availableSlots <= 0) return;
 
-    // Fire new projectiles
     for (let i = 0; i < availableSlots; i++) {
       const angleOffset = ((i * 360) / this.stats.projectileCount) * (Math.PI / 180);
       this.fireProjectile(angleOffset);
     }
   }
 
-  canFire() {
-    return this.scene.time.now - this.lastFiredTime >= this.stats.cooldown;
-  }
-
   levelUp() {
-    if (this.currentLevel >= this.maxLevel) {
-      console.log("Weapon already at max level!");
-      return false;
-    }
+    if (this.currentLevel >= this.maxLevel) return false;
 
     this.currentLevel++;
-    const newStats = this.levelConfigs[this.currentLevel];
-
-    this.stats = {
-      ...this.stats,
-      ...newStats,
-    };
-
-    console.log(`Flying Axe leveled up to ${this.currentLevel}! New stats:`, this.stats);
-
-    // Recreate projectiles with new stats
+    this.stats = { ...this.stats, ...this.levelConfigs[this.currentLevel] };
     this.createProjectilePool();
 
-    // Create level up effect around the player
-    const burst = this.scene.add.sprite(this.player.x, this.player.y, "weapon-axe-projectile");
-    burst.setScale(0.2);
-    burst.setAlpha(0.7);
-    burst.setTint(0xff6b00); // Orange color for level up
+    if (this.scene?.sys?.isActive() && this.player?.sprite) {
+      const burst = this.scene.add.sprite(this.player.x, this.player.y, "weapon-axe-projectile");
+      burst.setScale(0.2);
+      burst.setAlpha(0.7);
+      burst.setTint(0xff6b00);
+      burst.setDepth(12);
 
-    this.scene.tweens.add({
-      targets: burst,
-      scaleX: 2,
-      scaleY: 2,
-      alpha: 0,
-      duration: 500,
-      ease: "Quad.easeOut",
-      onComplete: () => burst.destroy(),
-    });
+      this.scene.tweens.add({
+        targets: burst,
+        scaleX: 1.8,
+        scaleY: 1.8,
+        alpha: 0,
+        duration: 420,
+        ease: "Quad.easeOut",
+        onComplete: () => {
+          if (burst.scene) burst.destroy();
+        },
+      });
+    }
 
     return true;
   }

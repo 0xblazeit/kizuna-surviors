@@ -6,9 +6,9 @@ export class BaseWeapon {
       damage: 10,
       pierce: 1,
       count: 1,
-      cooldown: 1000, // milliseconds
-      range: 200, // pixels
-      speed: 200, // pixels per second
+      cooldown: 1000,
+      range: 200,
+      speed: 200,
     };
     this.lastFiredTime = 0;
     this.projectiles = this.scene.add.group();
@@ -16,13 +16,11 @@ export class BaseWeapon {
   }
 
   update(time, delta) {
-    // Check if weapon is already destroyed
     if (this.isDestroyed) {
       return false;
     }
 
-    // If player is dead, destroy weapon and return
-    if (this.player.isDead) {
+    if (!this.player || this.player.isDead) {
       this.destroy();
       return false;
     }
@@ -31,127 +29,100 @@ export class BaseWeapon {
       this.attack(time);
     }
 
-    // Update existing projectiles
-    this.projectiles.getChildren().forEach((projectile) => {
-      this.updateProjectile(projectile, delta);
-    });
+    if (this.projectiles?.scene) {
+      this.projectiles.getChildren().forEach((projectile) => {
+        this.updateProjectile(projectile, delta);
+      });
+    }
 
     return true;
   }
 
-  updateWithScreenCheck(time, delta, isOnScreen) {
-    if (!this.player || !this.scene) return false;
-
-    // Update base stats and cooldowns
-    this.update(time, delta);
-
-    // Update projectiles with screen check optimization
-    if (this.activeProjectiles) {
-      this.activeProjectiles.forEach((proj) => {
-        if (proj.active && proj.sprite) {
-          // Check if projectile is on screen
-          if (isOnScreen(proj.sprite)) {
-            // Only check collisions for on-screen projectiles
-            this.updateProjectileCollisions(proj, time, delta);
-          } else {
-            // Basic movement update for off-screen projectiles
-            this.updateProjectileMovement(proj, time, delta);
-          }
-
-          // Check if projectile is out of range
-          const distance = Phaser.Math.Distance.Between(
-            proj.startX || this.player.x,
-            proj.startY || this.player.y,
-            proj.sprite.x,
-            proj.sprite.y
-          );
-
-          if (distance > this.stats.range) {
-            this.deactivateProjectile(proj);
-          }
-        }
-      });
-    }
-  }
-
-  updateProjectileCollisions(proj, time, delta) {
-    // Check for collisions with enemies
-    const enemies = this.scene.enemies
-      ? this.scene.enemies.filter((e) => e && e.sprite && e.sprite.active && !e.isDead)
-      : [];
-
-    enemies.forEach((enemy) => {
-      if (proj.active && (!proj.pierceCount || proj.pierceCount > 0)) {
-        const distance = Phaser.Math.Distance.Between(proj.sprite.x, proj.sprite.y, enemy.sprite.x, enemy.sprite.y);
-
-        // Use appropriate collision radius based on weapon type
-        const collisionRadius = this.getCollisionRadius();
-        if (distance < collisionRadius) {
-          this.handleHit(enemy, proj);
-        }
-      }
-    });
-
-    // Update movement after collision checks
-    this.updateProjectileMovement(proj, time, delta);
-  }
-
-  updateProjectileMovement(proj, time, delta) {
-    // Basic movement update - override in specific weapon classes
-    if (proj.velocity) {
-      proj.sprite.x += proj.velocity.x * delta;
-      proj.sprite.y += proj.velocity.y * delta;
-    }
-  }
-
-  getCollisionRadius() {
-    // Default collision radius - override in specific weapon classes
-    return 30;
-  }
-
   attack(time) {
-    // To be implemented by specific weapons
     this.lastFiredTime = time;
   }
 
-  updateProjectile(projectile, delta) {
-    // To be implemented by specific weapons
+  updateProjectile(_projectile, _delta) {}
+
+  stop() {
+    this.destroy();
   }
 
   destroy() {
     if (this.isDestroyed) return;
-
     this.isDestroyed = true;
 
-    // Clear all projectiles
-    this.projectiles.clear(true, true);
+    if (this.projectiles?.scene) {
+      this.projectiles.clear(true, true);
+    }
 
-    // Clear any active projectiles array if it exists
-    if (this.activeProjectiles) {
+    if (Array.isArray(this.activeProjectiles)) {
       this.activeProjectiles.forEach((proj) => {
-        if (proj.sprite) {
-          proj.sprite.destroy();
+        if (proj?.sprite) {
+          if (proj.sprite.shockwave?.scene) proj.sprite.shockwave.destroy();
+          if (proj.sprite.groundEffect?.scene) proj.sprite.groundEffect.destroy();
+          if (proj.sprite.electricEffect?.scene) proj.sprite.electricEffect.destroy();
+          if (proj.sprite.lightningEffect?.scene) proj.sprite.lightningEffect.destroy();
+          if (proj.sprite.particles?.scene) proj.sprite.particles.destroy();
+          if (proj.sprite.glow?.scene) proj.sprite.glow.destroy();
+          if (proj.sprite.scene) proj.sprite.destroy();
         }
-        if (proj.particles) {
-          proj.particles.destroy();
-        }
+        if (proj?.particles?.scene) proj.particles.destroy();
+        if (proj?.energyField?.scene) proj.energyField.destroy();
       });
       this.activeProjectiles = [];
     }
 
-    // Clear any active puddles array if it exists (for MilkWeapon)
-    if (this.activePuddles) {
-      this.activePuddles.forEach((puddle) => {
-        if (puddle.sprite) {
-          puddle.sprite.destroy();
+    if (this.projectilePool?.objects) {
+      this.projectilePool.objects.forEach((proj) => {
+        if (proj?.trailSprites) {
+          proj.trailSprites.forEach((s) => {
+            if (s?.scene) s.destroy();
+          });
         }
+        if (proj?.trailEffects) {
+          proj.trailEffects.forEach((e) => {
+            if (e?.sprite?.scene) e.sprite.destroy();
+          });
+        }
+        if (proj?.sprite?.glow?.scene) proj.sprite.glow.destroy();
+        if (proj?.sprite?.scene) proj.sprite.destroy();
+      });
+      this.projectilePool.objects = [];
+    }
+
+    if (Array.isArray(this.trailPools)) {
+      this.trailPools.forEach((pool) => {
+        pool?.forEach((sprite) => {
+          if (sprite?.scene) sprite.destroy();
+        });
+      });
+      this.trailPools = [];
+    }
+
+    if (this.effectPools) {
+      Object.values(this.effectPools).forEach((pool) => {
+        pool?.objects?.forEach((obj) => {
+          if (obj?.sprite?.scene) obj.sprite.destroy();
+        });
+        if (pool) pool.objects = [];
+      });
+    }
+
+    if (Array.isArray(this.activePuddles)) {
+      this.activePuddles.forEach((puddle) => {
+        puddle?.timer?.remove?.(false);
+        puddle?.sprite?.auraLayers?.forEach((aura) => {
+          if (aura?.scene) aura.destroy();
+        });
+        if (puddle?.sprite?.scene) puddle.sprite.destroy();
       });
       this.activePuddles = [];
     }
   }
 
   levelUp() {
-    // To be implemented by specific weapons
+    return false;
   }
 }
 

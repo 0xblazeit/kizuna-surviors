@@ -1,59 +1,57 @@
-const MenuScene = Phaser.Class({
-  Extends: Phaser.Scene,
+export function createMenuScene(Phaser) {
+  return class MenuScene extends Phaser.Scene {
+    constructor() {
+      super({ key: "MenuScene" });
+    }
 
-  initialize: function MenuScene() {
-    Phaser.Scene.call(this, { key: "MenuScene" });
-  },
+    preload() {
+      if (!this.textures.exists("menu-background")) {
+        this.load.image("menu-background", "/assets/game/menu/menu-background.png");
+      }
+    }
 
-  preload: function () {
-    this.load.image("menu-background", "/assets/game/menu/menu-background.png");
-  },
+    create() {
+      const { width, height } = this.scale;
 
-  create: function () {
-    const { width, height } = this.scale;
+      const background = this.add.image(width / 2, height / 2, "menu-background");
+      const scale = Math.min(width / background.width, height / background.height);
+      background.setScale(scale);
 
-    const background = this.add.image(width / 2, height / 2, "menu-background");
-    const scale = Math.min(width / background.width, height / background.height) * 1;
-    background.setScale(scale);
+      const startText = this.add
+        .text(width / 2, height * 0.76, "Click or Press Movement Keys to Start", {
+          fontFamily: "VT323",
+          fontSize: "32px",
+          color: "#ffffff",
+          stroke: "#000000",
+          strokeThickness: 4,
+        })
+        .setOrigin(0.5);
 
-    // Add start text
-    const startText = this.add
-      .text(width / 2, height * 0.75, "Click or Press Movement Keys to Start", {
-        fontFamily: "VT323",
-        fontSize: "32px",
-        color: "#ffffff",
-      })
-      .setOrigin(0.5);
+      this.tweens.add({
+        targets: startText,
+        alpha: 0.2,
+        duration: 1100,
+        ease: "Sine.easeInOut",
+        yoyo: true,
+        repeat: -1,
+        hold: 300,
+      });
 
-    // Add blinking effect
-    this.tweens.add({
-      targets: startText,
-      alpha: 0,
-      duration: 1200,
-      ease: "Sine.easeInOut",
-      yoyo: true,
-      repeat: -1,
-      hold: 400,
-    });
+      let started = false;
+      const startGame = () => {
+        if (started) return;
+        started = true;
+        this.scene.start("GameScene");
+      };
 
-    // Handle click
-    this.input.on("pointerdown", () => {
-      this.scene.start("GameScene");
-    });
+      this.input.once("pointerdown", startGame);
 
-    // Handle keyboard input
-    const startGame = () => this.scene.start("GameScene");
+      const triggerKeys = ["W", "A", "S", "D", "UP", "LEFT", "DOWN", "RIGHT", "ENTER", "SPACE"];
+      triggerKeys.forEach((key) => {
+        this.input.keyboard?.once(`keydown-${key}`, startGame);
+      });
+    }
+  };
+}
 
-    // Add key listeners
-    this.input.keyboard.addKey("W").on("down", startGame);
-    this.input.keyboard.addKey("A").on("down", startGame);
-    this.input.keyboard.addKey("S").on("down", startGame);
-    this.input.keyboard.addKey("D").on("down", startGame);
-    this.input.keyboard.addKey("UP").on("down", startGame);
-    this.input.keyboard.addKey("LEFT").on("down", startGame);
-    this.input.keyboard.addKey("DOWN").on("down", startGame);
-    this.input.keyboard.addKey("RIGHT").on("down", startGame);
-  },
-});
-
-export default MenuScene;
+export default createMenuScene;

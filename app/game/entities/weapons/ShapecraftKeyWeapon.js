@@ -1,4 +1,38 @@
+import { distanceSquared } from "@/lib/game-logic";
 import BaseWeapon from "./BaseWeapon";
+
+const SHAPE_SIDES = {
+  triangle: 3,
+  square: 4,
+  pentagon: 5,
+  hexagon: 6,
+  octagon: 8,
+};
+
+const SHAPE_COLORS = {
+  triangle: { primary: 0x00ffff, energy: 0xaaffff },
+  square: { primary: 0xff00ff, energy: 0xffaaff },
+  pentagon: { primary: 0xffff00, energy: 0xffffaa },
+  hexagon: { primary: 0x00ff00, energy: 0xaaffaa },
+  octagon: { primary: 0xff0000, energy: 0xffaaaa },
+};
+
+// Precomputed 36-step rainbow palette (zero per-frame allocations)
+const RAINBOW_COLORS = Array.from({ length: 36 }, (_, i) => {
+  const hue = (i / 36) * 360;
+  const c = 1;
+  const x = 1 - Math.abs(((hue / 60) % 2) - 1);
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) [r, g, b] = [c, x, 0];
+  else if (hue < 120) [r, g, b] = [x, c, 0];
+  else if (hue < 180) [r, g, b] = [0, c, x];
+  else if (hue < 240) [r, g, b] = [0, x, c];
+  else if (hue < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+});
 
 export default class ShapecraftKeyWeapon extends BaseWeapon {
   constructor(scene, player) {
@@ -6,138 +40,92 @@ export default class ShapecraftKeyWeapon extends BaseWeapon {
 
     this.name = "Shapebinder";
     this.description = "Conjures geometric shapes with neon trails that seek out enemies";
+    this.shapeColors = SHAPE_COLORS;
+    this.maxLevelColors = { primary: 0xffffff, energy: 0xffffff };
 
-    // Effect colors for each shape type
-    this.shapeColors = {
-      triangle: {
-        primary: 0x00ffff, // Cyan
-        secondary: 0x0088ff, // Light blue
-        trail: 0x00ffff, // Cyan trail
-        energy: 0xaaffff, // Light cyan energy
-      },
-      square: {
-        primary: 0xff00ff, // Magenta
-        secondary: 0xff0088, // Pink
-        trail: 0xff00ff, // Magenta trail
-        energy: 0xffaaff, // Light magenta energy
-      },
-      pentagon: {
-        primary: 0xffff00, // Yellow
-        secondary: 0xff8800, // Orange
-        trail: 0xffff00, // Yellow trail
-        energy: 0xffffaa, // Light yellow energy
-      },
-      hexagon: {
-        primary: 0x00ff00, // Green
-        secondary: 0x88ff00, // Lime
-        trail: 0x00ff00, // Green trail
-        energy: 0xaaffaa, // Light green energy
-      },
-      octagon: {
-        primary: 0xff0000, // Red
-        secondary: 0xff0088, // Pink-red
-        trail: 0xff0000, // Red trail
-        energy: 0xffaaaa, // Light red energy
-      },
-    };
-
-    // Max level effects
-    this.maxLevelColors = {
-      primary: 0xffffff, // Pure white
-      secondary: 0xf0f0ff, // Light blue-white
-      trail: 0xffffff, // White trail
-      energy: 0xffffff, // White energy
-    };
-
-    // Level-up configurations
     this.levelConfigs = {
       1: {
-        damage: 4,
+        damage: 6,
         pierce: 2,
         cooldown: 1200,
         range: 350,
         speed: 250,
-        scale: 0.4,
+        scale: 0.45,
         projectileCount: 2,
         shapeTypes: ["triangle"],
         trailAlpha: 0.6,
         trailScale: 0.95,
         trailSpacing: 0.05,
-        trailLength: 6,
+        trailLength: 5,
         rotationSpeed: 3,
-        seekingSpeed: 180,
-        glowIntensity: 0.8,
+        seekingSpeed: 190,
       },
       2: {
-        damage: 5,
+        damage: 9,
         pierce: 2,
         cooldown: 1100,
         range: 375,
         speed: 260,
-        scale: 0.45,
+        scale: 0.5,
         projectileCount: 2,
         shapeTypes: ["triangle", "square"],
         trailAlpha: 0.65,
         trailScale: 0.95,
         trailSpacing: 0.05,
-        trailLength: 7,
+        trailLength: 6,
         rotationSpeed: 3.2,
-        seekingSpeed: 190,
-        glowIntensity: 0.85,
+        seekingSpeed: 200,
       },
       3: {
-        damage: 7,
+        damage: 12,
         pierce: 3,
         cooldown: 1000,
         range: 400,
         speed: 270,
-        scale: 0.5,
+        scale: 0.55,
         projectileCount: 3,
         shapeTypes: ["triangle", "square", "pentagon"],
         trailAlpha: 0.7,
         trailScale: 0.95,
         trailSpacing: 0.05,
-        trailLength: 8,
+        trailLength: 6,
         rotationSpeed: 3.4,
-        seekingSpeed: 200,
-        glowIntensity: 0.9,
+        seekingSpeed: 210,
       },
       4: {
-        damage: 9,
+        damage: 16,
         pierce: 3,
         cooldown: 900,
         range: 425,
         speed: 280,
-        scale: 0.55,
+        scale: 0.6,
         projectileCount: 3,
         shapeTypes: ["triangle", "square", "pentagon", "hexagon"],
         trailAlpha: 0.75,
         trailScale: 0.95,
         trailSpacing: 0.045,
-        trailLength: 9,
+        trailLength: 7,
         rotationSpeed: 3.6,
-        seekingSpeed: 210,
-        glowIntensity: 0.95,
+        seekingSpeed: 220,
       },
       5: {
-        damage: 12,
+        damage: 20,
         pierce: 4,
         cooldown: 800,
         range: 450,
         speed: 290,
-        scale: 0.6,
+        scale: 0.62,
         projectileCount: 4,
         shapeTypes: ["triangle", "square", "pentagon", "hexagon", "octagon"],
         trailAlpha: 0.8,
         trailScale: 0.95,
         trailSpacing: 0.04,
-        trailLength: 10,
+        trailLength: 7,
         rotationSpeed: 3.8,
-        seekingSpeed: 220,
-        glowIntensity: 1.0,
+        seekingSpeed: 230,
       },
       6: {
-        damage: 14,
+        damage: 25,
         pierce: 4,
         cooldown: 700,
         range: 475,
@@ -147,14 +135,13 @@ export default class ShapecraftKeyWeapon extends BaseWeapon {
         shapeTypes: ["triangle", "square", "pentagon", "hexagon", "octagon"],
         trailAlpha: 0.85,
         trailScale: 0.96,
-        trailSpacing: 0.035,
-        trailLength: 11,
+        trailSpacing: 0.04,
+        trailLength: 8,
         rotationSpeed: 4.0,
-        seekingSpeed: 230,
-        glowIntensity: 1.1,
+        seekingSpeed: 240,
       },
       7: {
-        damage: 18,
+        damage: 30,
         pierce: 5,
         cooldown: 600,
         range: 500,
@@ -164,381 +151,231 @@ export default class ShapecraftKeyWeapon extends BaseWeapon {
         shapeTypes: ["triangle", "square", "pentagon", "hexagon", "octagon"],
         trailAlpha: 0.9,
         trailScale: 0.96,
-        trailSpacing: 0.03,
-        trailLength: 12,
+        trailSpacing: 0.04,
+        trailLength: 8,
         rotationSpeed: 4.2,
-        seekingSpeed: 240,
+        seekingSpeed: 250,
       },
       8: {
-        damage: 35,
+        damage: 42,
         pierce: 6,
         cooldown: 450,
         range: 550,
         speed: 340,
-        scale: 0.85,
+        scale: 0.8,
         projectileCount: 5,
-        shapeTypes: ["triangle", "square"],
-        trailAlpha: 1.0,
-        trailScale: 0.98,
-        trailSpacing: 0.06,
+        shapeTypes: ["triangle", "square", "pentagon", "hexagon", "octagon"],
+        trailAlpha: 0.95,
+        trailScale: 0.97,
+        trailSpacing: 0.05,
         trailLength: 8,
         rotationSpeed: 5.0,
         seekingSpeed: 280,
-        glowIntensity: 1.5,
         isMaxLevel: true,
         geometricConvergence: true,
         convergenceBurstCount: 4,
         convergenceDamage: 40,
-        convergenceRange: 250,
-        convergenceSpeed: 500,
-        convergenceScale: 0.7,
-        convergenceLifetime: 400,
+        convergenceRange: 200,
+        convergenceScale: 0.65,
+        convergenceLifetime: 350,
         rainbowTrail: true,
       },
     };
 
-    // Initialize at level 1
     this.currentLevel = 1;
     this.maxLevel = 8;
     this.stats = { ...this.levelConfigs[this.currentLevel] };
-
     this.maxProjectiles = 10;
     this.activeProjectiles = [];
-    this.lastFiredTime = 0;
-
-    // Create trail pools for each projectile
     this.trailPools = [];
+
+    this.ensureSharedShapeTextures();
     this.createProjectiles();
   }
 
-  createProjectiles() {
-    const texturesToRemove = new Set();
+  ensureSharedShapeTextures() {
+    // Generate at most 5 reusable procedural textures once per Phaser texture manager
+    const size = 28;
+    for (const [shapeType, sides] of Object.entries(SHAPE_SIDES)) {
+      const textureKey = `shapebinder_${shapeType}`;
+      if (this.scene.textures.exists(textureKey)) continue;
 
-    // Collect textures to remove
-    this.activeProjectiles.forEach((proj) => {
-      if (proj.sprite && proj.sprite.texture) {
-        texturesToRemove.add(proj.sprite.texture.key);
+      const graphics = this.scene.add.graphics();
+      graphics.lineStyle(2, SHAPE_COLORS[shapeType].primary);
+      graphics.fillStyle(SHAPE_COLORS[shapeType].energy, 0.5);
+
+      const center = size;
+      graphics.beginPath();
+      for (let i = 0; i < sides; i++) {
+        const angle = (i * 2 * Math.PI) / sides - Math.PI / 2;
+        const px = center + (size - 2) * Math.cos(angle);
+        const py = center + (size - 2) * Math.sin(angle);
+        if (i === 0) graphics.moveTo(px, py);
+        else graphics.lineTo(px, py);
       }
-    });
+      graphics.closePath();
+      graphics.fillPath();
+      graphics.strokePath();
 
-    this.trailPools.forEach((pool) => {
-      pool.forEach((sprite) => {
-        if (sprite && sprite.texture) {
-          texturesToRemove.add(sprite.texture.key);
-        }
-      });
-    });
-
-    // Batch remove textures
-    texturesToRemove.forEach((key) => {
-      if (this.scene.textures.exists(key)) {
-        this.scene.textures.remove(key);
-      }
-    });
-
-    // Clear arrays
-    this.activeProjectiles = [];
-    this.trailPools = [];
-
-    // Create projectiles in batches
-    const batchSize = 2;
-    const createBatch = (startIndex) => {
-      for (let i = startIndex; i < Math.min(startIndex + batchSize, this.maxProjectiles); i++) {
-        const shapeType = this.stats.shapeTypes[i % this.stats.shapeTypes.length];
-        const sprite = this.createShapeSprite(shapeType);
-
-        this.activeProjectiles.push({
-          sprite: sprite,
-          active: false,
-          pierceCount: this.stats.pierce,
-          trailPositions: [],
-          lastTrailTime: 0,
-          rotation: 0,
-          targetEnemy: null,
-          state: "seeking",
-        });
-
-        // Create trail pool for this projectile
-        const trailPool = [];
-        for (let j = 0; j < this.stats.trailLength; j++) {
-          const trailSprite = this.createShapeSprite(shapeType);
-          trailSprite.setActive(false).setVisible(false);
-          trailPool.push(trailSprite);
-        }
-        this.trailPools.push(trailPool);
-      }
-
-      // Schedule next batch if needed
-      if (startIndex + batchSize < this.maxProjectiles) {
-        this.scene.time.delayedCall(16, () => createBatch(startIndex + batchSize));
-      }
-    };
-
-    // Start creating batches
-    createBatch(0);
+      graphics.generateTexture(textureKey, size * 2, size * 2);
+      graphics.destroy();
+    }
   }
 
-  createShapeSprite(shapeType) {
-    const graphics = this.scene.add.graphics();
-    const size = 30; // Base size for shapes
-
-    // Draw the shape
-    graphics.lineStyle(2, this.shapeColors[shapeType].primary);
-    graphics.fillStyle(this.shapeColors[shapeType].energy, 0.5);
-
-    switch (shapeType) {
-      case "triangle":
-        this.drawTriangle(graphics, size);
-        break;
-      case "square":
-        this.drawSquare(graphics, size);
-        break;
-      case "pentagon":
-        this.drawPentagon(graphics, size);
-        break;
-      case "hexagon":
-        this.drawHexagon(graphics, size);
-        break;
-      case "octagon":
-        this.drawOctagon(graphics, size);
-        break;
-    }
-
-    // Generate unique key for this shape
-    const textureKey = `${shapeType}_${Date.now()}_${Math.random()}`;
-
-    // Convert to sprite
-    const texture = graphics.generateTexture(textureKey, size * 2, size * 2);
-    graphics.destroy();
-
-    // Create sprite and enable physics
-    const sprite = this.scene.add.sprite(0, 0, textureKey);
-    this.scene.physics.world.enable(sprite);
-    sprite.body.setCollideWorldBounds(true);
-    sprite.body.setBounce(1, 1);
+  createShapeSprite(shapeType, withPhysics = true) {
+    const textureKey = `shapebinder_${shapeType}`;
+    const sprite = this.scene.add.sprite(-1000, -1000, textureKey);
     sprite.setVisible(false);
     sprite.setActive(false);
+    sprite.setDepth(withPhysics ? 6 : 5);
+
+    if (withPhysics) {
+      this.scene.physics.world.enable(sprite);
+      if (sprite.body) {
+        sprite.body.setCollideWorldBounds(true);
+        sprite.body.setBounce(1, 1);
+        sprite.body.enable = false;
+      }
+    }
 
     return sprite;
   }
 
-  drawPolygon(graphics, size, sides) {
-    const points = [];
-    for (let i = 0; i < sides; i++) {
-      const angle = (i * 2 * Math.PI) / sides - Math.PI / 2;
-      points.push({
-        x: size * Math.cos(angle),
-        y: size * Math.sin(angle),
+  createProjectiles() {
+    // Properly destroy old sprites on levelUp (no leaked display objects!)
+    this.activeProjectiles.forEach((proj) => {
+      if (proj.sprite?.scene) proj.sprite.destroy();
+    });
+    this.trailPools.forEach((pool) => {
+      pool.forEach((sprite) => {
+        if (sprite?.scene) sprite.destroy();
       });
+    });
+    this.activeProjectiles = [];
+    this.trailPools = [];
+
+    for (let i = 0; i < this.maxProjectiles; i++) {
+      const shapeType = this.stats.shapeTypes[i % this.stats.shapeTypes.length];
+      const sprite = this.createShapeSprite(shapeType, true);
+
+      this.activeProjectiles.push({
+        sprite,
+        shapeType,
+        active: false,
+        pierceCount: this.stats.pierce,
+        trailPositions: [],
+        lastTrailTime: 0,
+        rotation: 0,
+        targetEnemy: null,
+        hitEnemies: new Set(),
+      });
+
+      const trailPool = [];
+      for (let j = 0; j < this.stats.trailLength; j++) {
+        trailPool.push(this.createShapeSprite(shapeType, false));
+      }
+      this.trailPools.push(trailPool);
     }
-
-    graphics.beginPath();
-    graphics.moveTo(points[0].x, points[0].y);
-    for (let i = 1; i < points.length; i++) {
-      graphics.lineTo(points[i].x, points[i].y);
-    }
-    graphics.closePath();
-    graphics.strokePath();
-    graphics.fillPath();
-  }
-
-  drawTriangle(graphics, size) {
-    this.drawPolygon(graphics, size, 3);
-  }
-
-  drawSquare(graphics, size) {
-    this.drawPolygon(graphics, size, 4);
-  }
-
-  drawPentagon(graphics, size) {
-    this.drawPolygon(graphics, size, 5);
-  }
-
-  drawHexagon(graphics, size) {
-    this.drawPolygon(graphics, size, 6);
-  }
-
-  drawOctagon(graphics, size) {
-    this.drawPolygon(graphics, size, 8);
   }
 
   update(time, delta) {
-    if (!super.update(time, delta)) {
-      return;
-    }
+    if (!super.update(time, delta)) return;
 
-    // Auto-fire if cooldown has passed
-    if (time - this.lastFiredTime >= this.stats.cooldown) {
-      this.attack(time);
-    }
+    const step = delta / 1000;
+    const enemies = this.scene.enemies || [];
+    const hitRadiusSq = 32 * 32;
+    const rangeSq = this.stats.range * this.stats.range;
+    const rainbowColor = this.stats.rainbowTrail
+      ? RAINBOW_COLORS[Math.floor((time / 80) % RAINBOW_COLORS.length)]
+      : null;
 
-    // Update active projectiles
-    this.activeProjectiles.forEach((proj, index) => {
-      if (!proj.active || !proj.sprite || !proj.sprite.active || !proj.sprite.body) return;
+    for (let index = 0; index < this.activeProjectiles.length; index++) {
+      const proj = this.activeProjectiles[index];
+      if (!proj.active || !proj.sprite?.active || !proj.sprite.body) continue;
 
-      // Update rotation
-      proj.rotation += this.stats.rotationSpeed * (delta / 1000);
+      proj.rotation += this.stats.rotationSpeed * step;
       proj.sprite.setRotation(proj.rotation);
 
-      // Update projectile behavior based on state
-      switch (proj.state) {
-        case "seeking": {
-          // Find nearest enemy if no target
-          if (!proj.targetEnemy) {
-            proj.targetEnemy = this.findNearestEnemy(proj.sprite.x, proj.sprite.y);
-          }
-
-          if (
-            proj.targetEnemy &&
-            proj.targetEnemy.sprite &&
-            proj.targetEnemy.sprite.active &&
-            !proj.targetEnemy.isDead
-          ) {
-            // Calculate direction to target
-            const dx = proj.targetEnemy.sprite.x - proj.sprite.x;
-            const dy = proj.targetEnemy.sprite.y - proj.sprite.y;
-            const angle = Math.atan2(dy, dx);
-
-            // Update velocity with seeking behavior
-            const velocity = {
-              x: Math.cos(angle) * this.stats.seekingSpeed,
-              y: Math.sin(angle) * this.stats.seekingSpeed,
-            };
-            proj.sprite.body.setVelocity(velocity.x, velocity.y);
-          } else {
-            // No valid target, continue in current direction
-            const currentAngle = proj.sprite.rotation;
-            proj.sprite.body.setVelocity(
-              Math.cos(currentAngle) * this.stats.speed,
-              Math.sin(currentAngle) * this.stats.speed
-            );
-            proj.targetEnemy = null;
-          }
-          break;
-        }
+      if (
+        !proj.targetEnemy ||
+        proj.targetEnemy.isDead ||
+        !proj.targetEnemy.active ||
+        !proj.targetEnemy.sprite?.active
+      ) {
+        proj.targetEnemy = this.findNearestEnemy(proj.sprite.x, proj.sprite.y);
       }
 
-      // Update trail with performance optimizations
+      if (proj.targetEnemy?.sprite) {
+        const angle = Math.atan2(proj.targetEnemy.sprite.y - proj.sprite.y, proj.targetEnemy.sprite.x - proj.sprite.x);
+        proj.sprite.body.setVelocity(
+          Math.cos(angle) * this.stats.seekingSpeed,
+          Math.sin(angle) * this.stats.seekingSpeed,
+        );
+      } else {
+        const angle = proj.sprite.rotation;
+        proj.sprite.body.setVelocity(Math.cos(angle) * this.stats.speed, Math.sin(angle) * this.stats.speed);
+      }
+
       if (time - proj.lastTrailTime >= this.stats.trailSpacing * 1000) {
-        // Remove old positions before adding new ones
         while (proj.trailPositions.length >= this.stats.trailLength) {
           proj.trailPositions.pop();
         }
-
-        proj.trailPositions.unshift({
-          x: proj.sprite.x,
-          y: proj.sprite.y,
-          rotation: proj.rotation,
-          time: time,
-        });
+        proj.trailPositions.unshift({ x: proj.sprite.x, y: proj.sprite.y, rotation: proj.rotation });
         proj.lastTrailTime = time;
       }
 
-      // Update trail sprites with optimized batch updates
-      const trailSprites = this.trailPools[index];
-      const shapeType = this.stats.shapeTypes[index % this.stats.shapeTypes.length];
+      const trailSprites = this.trailPools[index] || [];
       const glowColor =
-        this.currentLevel === this.maxLevel ? this.maxLevelColors.energy : this.shapeColors[shapeType].energy;
+        rainbowColor ??
+        (this.currentLevel === this.maxLevel ? this.maxLevelColors.energy : this.shapeColors[proj.shapeType].energy);
 
-      trailSprites.forEach((trailSprite, i) => {
+      if (rainbowColor !== null) {
+        proj.sprite.setTint(rainbowColor);
+      }
+
+      for (let i = 0; i < trailSprites.length; i++) {
+        const trailSprite = trailSprites[i];
+        if (!trailSprite?.scene) continue;
         if (i < proj.trailPositions.length) {
           const pos = proj.trailPositions[i];
-          if (!trailSprite.visible) {
-            trailSprite.setActive(true).setVisible(true);
-          }
+          if (!trailSprite.visible) trailSprite.setActive(true).setVisible(true);
           trailSprite.setPosition(pos.x, pos.y);
           trailSprite.setRotation(pos.rotation);
-
-          // Batch the visual updates
-          const fadeRatio = 1 - i / this.stats.trailLength;
-          const scaleRatio = Math.pow(this.stats.trailScale, i);
           trailSprite
-            .setAlpha(this.stats.trailAlpha * fadeRatio)
-            .setScale(proj.sprite.scale * scaleRatio)
+            .setAlpha(this.stats.trailAlpha * (1 - i / this.stats.trailLength))
+            .setScale(proj.sprite.scale * this.stats.trailScale ** i)
             .setTint(glowColor);
         } else if (trailSprite.visible) {
           trailSprite.setActive(false).setVisible(false);
         }
-      });
+      }
 
-      // Check for enemy collisions
-      const enemies = this.scene.enemies?.filter((e) => e && e.sprite && e.sprite.active && !e.isDead) || [];
-      enemies.forEach((enemy) => {
-        if (proj.active && proj.pierceCount > 0) {
-          const distance = Phaser.Math.Distance.Between(proj.sprite.x, proj.sprite.y, enemy.sprite.x, enemy.sprite.y);
+      for (let i = 0; i < enemies.length; i++) {
+        if (!proj.active || proj.pierceCount <= 0) break;
+        const enemy = enemies[i];
+        if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) continue;
+        if (proj.hitEnemies.has(enemy.id)) continue;
 
-          if (distance < 30) {
-            // Collision radius
-            this.handleHit(enemy, proj);
-          }
+        if (distanceSquared(proj.sprite.x, proj.sprite.y, enemy.sprite.x, enemy.sprite.y) < hitRadiusSq) {
+          proj.hitEnemies.add(enemy.id);
+          this.handleHit(enemy, proj);
         }
-      });
+      }
 
-      // Check if projectile is out of range
-      const distanceFromStart = Phaser.Math.Distance.Between(
-        proj.sprite.x,
-        proj.sprite.y,
-        this.player.sprite.x,
-        this.player.sprite.y
-      );
-
-      if (distanceFromStart > this.stats.range) {
+      if (
+        proj.active &&
+        distanceSquared(proj.sprite.x, proj.sprite.y, this.player.sprite.x, this.player.sprite.y) > rangeSq
+      ) {
         this.deactivateProjectile(proj);
       }
-
-      // Update epic effects
-      if (this.currentLevel === this.maxLevel && proj.active) {
-        // Pulsing effect
-        if (this.stats.pulsingEffect) {
-          const pulseTime = time * this.stats.pulseFrequency;
-          const pulseScale = 1 + Math.sin(pulseTime) * 0.2;
-          proj.sprite.setScale(this.stats.scale * pulseScale);
-        }
-
-        // Rainbow trail effect
-        if (this.stats.rainbowTrail) {
-          const rainbow = Phaser.Display.Color.HSVColorWheel();
-          const index = Math.floor((time / 100) % rainbow.length);
-          const color = rainbow[index].color;
-          proj.sprite.setTint(color);
-        }
-
-        // Energy field effect
-        if (this.stats.energyField) {
-          const fieldAlpha = 0.3 + Math.sin(time * this.stats.energyFieldPulseRate) * 0.2;
-          if (!proj.energyField) {
-            proj.energyField = this.scene.add.circle(
-              proj.sprite.x,
-              proj.sprite.y,
-              this.stats.energyFieldRadius,
-              this.maxLevelColors.primary,
-              fieldAlpha
-            );
-          }
-          proj.energyField.setPosition(proj.sprite.x, proj.sprite.y);
-          proj.energyField.setAlpha(fieldAlpha);
-
-          // Damage enemies in energy field
-          const enemies = this.scene.enemies?.filter((e) => e && e.sprite && e.sprite.active && !e.isDead) || [];
-          enemies.forEach((enemy) => {
-            const distance = Phaser.Math.Distance.Between(proj.sprite.x, proj.sprite.y, enemy.sprite.x, enemy.sprite.y);
-            if (distance <= this.stats.energyFieldRadius) {
-              enemy.takeDamage(this.stats.energyFieldDamage * (delta / 1000));
-            }
-          });
-        }
-      }
-    });
+    }
   }
 
   attack(time) {
     this.lastFiredTime = time;
-
-    // Calculate how many new projectiles we can fire
     const currentActiveCount = this.activeProjectiles.filter((p) => p.active).length;
     const maxNewProjectiles = Math.min(this.stats.projectileCount, this.maxProjectiles - currentActiveCount);
 
-    // Fire multiple projectiles in a spread pattern
     for (let i = 0; i < maxNewProjectiles; i++) {
       const angleOffset = ((i * 360) / this.stats.projectileCount) * (Math.PI / 180);
       this.fireProjectile(angleOffset);
@@ -547,119 +384,106 @@ export default class ShapecraftKeyWeapon extends BaseWeapon {
 
   fireProjectile(angleOffset = 0) {
     const proj = this.activeProjectiles.find((p) => !p.active);
-    if (!proj) return;
+    if (!proj?.sprite?.scene || !this.player?.sprite) return;
 
     const player = this.player.sprite;
+    const startX = player.x + Math.cos(angleOffset) * 45;
+    const startY = player.y + Math.sin(angleOffset) * 45;
 
-    // Set initial position with offset
-    const startAngle = angleOffset;
-    const startX = player.x + Math.cos(startAngle) * 50;
-    const startY = player.y + Math.sin(startAngle) * 50;
-
-    // Initialize projectile
     proj.active = true;
+    proj.hitEnemies.clear();
     proj.sprite.setActive(true).setVisible(true);
     proj.sprite.setPosition(startX, startY);
     proj.sprite.setScale(this.stats.scale);
-
-    // Ensure physics body is enabled and exists
-    if (!proj.sprite.body) {
-      this.scene.physics.world.enable(proj.sprite);
+    if (proj.sprite.body) {
+      proj.sprite.body.enable = true;
+      proj.sprite.body.setVelocity(Math.cos(angleOffset) * this.stats.speed, Math.sin(angleOffset) * this.stats.speed);
     }
 
     proj.pierceCount = this.stats.pierce;
-    proj.rotation = startAngle;
+    proj.rotation = angleOffset;
     proj.trailPositions = [];
     proj.lastTrailTime = 0;
     proj.targetEnemy = null;
-    proj.state = "seeking";
 
-    // Set initial velocity
-    const velocity = {
-      x: Math.cos(startAngle) * this.stats.speed,
-      y: Math.sin(startAngle) * this.stats.speed,
-    };
-    proj.sprite.body.setVelocity(velocity.x, velocity.y);
-
-    // Add glow effect
-    const shapeType = this.stats.shapeTypes[0];
     const glowColor =
-      this.currentLevel === this.maxLevel ? this.maxLevelColors.primary : this.shapeColors[shapeType].primary;
+      this.currentLevel === this.maxLevel ? this.maxLevelColors.primary : this.shapeColors[proj.shapeType].primary;
     proj.sprite.setTint(glowColor);
   }
 
   findNearestEnemy(x, y) {
     let nearestEnemy = null;
-    let nearestDistance = Infinity;
+    let nearestDistSq = Infinity;
+    const enemies = this.scene.enemies || [];
 
-    const enemies = this.scene.enemies?.filter((e) => e && e.sprite && e.sprite.active && !e.isDead) || [];
-    enemies.forEach((enemy) => {
-      const distance = Phaser.Math.Distance.Between(x, y, enemy.sprite.x, enemy.sprite.y);
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
+    for (let i = 0; i < enemies.length; i++) {
+      const enemy = enemies[i];
+      if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) continue;
+      const distSq = distanceSquared(x, y, enemy.sprite.x, enemy.sprite.y);
+      if (distSq < nearestDistSq) {
+        nearestDistSq = distSq;
         nearestEnemy = enemy;
       }
-    });
+    }
 
     return nearestEnemy;
   }
 
   handleHit(enemy, projectile) {
-    // Apply damage and create hit effect
+    if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) return;
+
+    // Cache coordinates BEFORE takeDamage (which may kill & despawn enemy)
+    const hitX = enemy.sprite.x;
+    const hitY = enemy.sprite.y;
+    const textureKey = projectile.sprite.texture.key;
+
     enemy.takeDamage(this.stats.damage);
-    this.createHitEffect(enemy.sprite.x, enemy.sprite.y);
     projectile.pierceCount--;
 
-    // Level 8 Geometric Convergence Effect
     if (this.currentLevel === this.maxLevel && this.stats.geometricConvergence) {
-      const angleStep = (Math.PI * 2) / this.stats.convergenceBurstCount;
-      const startPoint = { x: enemy.sprite.x, y: enemy.sprite.y };
-
-      // Pre-calculate common values
+      const burstCount = this.stats.convergenceBurstCount;
+      const angleStep = (Math.PI * 2) / burstCount;
       const range = this.stats.convergenceRange;
-      const damage = this.stats.convergenceDamage;
+      const damageRadiusSq = (range * 0.5) ** 2;
 
-      for (let i = 0; i < this.stats.convergenceBurstCount; i++) {
+      for (let i = 0; i < burstCount; i++) {
         const angle = angleStep * i;
-        const endPoint = {
-          x: startPoint.x + Math.cos(angle) * range,
-          y: startPoint.y + Math.sin(angle) * range,
-        };
-
-        // Simplified burst effect
-        const burst = this.scene.add.sprite(startPoint.x, startPoint.y, projectile.sprite.texture);
+        const burst = this.scene.add.sprite(hitX, hitY, textureKey);
         burst.setScale(this.stats.convergenceScale);
         burst.setTint(this.maxLevelColors.primary);
         burst.setAlpha(0.7);
+        burst.setDepth(8);
 
-        // Faster, simpler animation
         this.scene.tweens.add({
           targets: burst,
-          x: endPoint.x,
-          y: endPoint.y,
+          x: hitX + Math.cos(angle) * range,
+          y: hitY + Math.sin(angle) * range,
           scale: 0.1,
           alpha: 0,
           duration: this.stats.convergenceLifetime,
           ease: "Power1",
           onComplete: () => {
-            burst.destroy();
+            if (burst.scene) burst.destroy();
           },
         });
+      }
 
-        // Optimized enemy damage check
-        const enemies =
-          this.scene.enemies?.filter((e) => e !== enemy && e.sprite && e.sprite.active && !e.isDead) || [];
-
-        enemies.forEach((targetEnemy) => {
-          const dx = targetEnemy.sprite.x - startPoint.x;
-          const dy = targetEnemy.sprite.y - startPoint.y;
-          const distance = Math.sqrt(dx * dx + dy * dy);
-
-          if (distance < range * 0.5) {
-            // Reduced damage range
-            targetEnemy.takeDamage(damage);
-          }
-        });
+      // Apply AoE convergence damage ONCE per nearby enemy (not burstCount times!)
+      const enemies = this.scene.enemies || [];
+      for (let i = 0; i < enemies.length; i++) {
+        const targetEnemy = enemies[i];
+        if (
+          !targetEnemy ||
+          targetEnemy === enemy ||
+          targetEnemy.isDead ||
+          !targetEnemy.active ||
+          !targetEnemy.sprite?.active
+        ) {
+          continue;
+        }
+        if (distanceSquared(hitX, hitY, targetEnemy.sprite.x, targetEnemy.sprite.y) < damageRadiusSq) {
+          targetEnemy.takeDamage(this.stats.convergenceDamage);
+        }
       }
     }
 
@@ -668,63 +492,34 @@ export default class ShapecraftKeyWeapon extends BaseWeapon {
     }
   }
 
-  createHitEffect(x, y) {
-    // Hit effect removed
-    return;
-  }
-
   deactivateProjectile(projectile) {
-    if (projectile.sprite) {
-      projectile.active = false;
-      projectile.sprite.setActive(false).setVisible(false);
-      projectile.sprite.body.setVelocity(0, 0);
-      projectile.trailPositions = [];
+    if (!projectile) return;
+    projectile.active = false;
+    projectile.hitEnemies.clear();
+    projectile.trailPositions = [];
 
-      // Hide trail sprites
-      const trailPool = this.trailPools[this.activeProjectiles.indexOf(projectile)];
-      if (trailPool) {
-        trailPool.forEach((sprite) => {
-          sprite.setActive(false).setVisible(false);
-        });
+    if (projectile.sprite?.scene) {
+      projectile.sprite.setActive(false).setVisible(false);
+      if (projectile.sprite.body) {
+        projectile.sprite.body.setVelocity(0, 0);
+        projectile.sprite.body.enable = false;
       }
     }
 
-    // Clean up epic effects
-    if (projectile.orbitalShards) {
-      projectile.orbitalShards.forEach((shard) => shard.destroy());
-      projectile.orbitalShards = null;
-    }
-    if (projectile.energyField) {
-      projectile.energyField.destroy();
-      projectile.energyField = null;
+    const idx = this.activeProjectiles.indexOf(projectile);
+    const trailPool = idx >= 0 ? this.trailPools[idx] : null;
+    if (trailPool) {
+      trailPool.forEach((sprite) => {
+        if (sprite?.scene) sprite.setActive(false).setVisible(false);
+      });
     }
   }
 
   levelUp() {
-    if (this.currentLevel < this.maxLevel) {
-      // Instead of destroying, just deactivate existing projectiles
-      this.activeProjectiles.forEach((proj) => {
-        if (proj.sprite) {
-          proj.sprite.setActive(false).setVisible(false);
-        }
-      });
-
-      // Deactivate trail pools
-      this.trailPools.forEach((pool) => {
-        pool.forEach((sprite) => {
-          if (sprite) {
-            sprite.setActive(false).setVisible(false);
-          }
-        });
-      });
-
-      this.currentLevel++;
-      this.stats = { ...this.levelConfigs[this.currentLevel] };
-
-      // Defer creation to next frame to prevent lag
-      this.scene.time.delayedCall(0, () => {
-        this.createProjectiles();
-      });
-    }
+    if (this.currentLevel >= this.maxLevel) return false;
+    this.currentLevel++;
+    this.stats = { ...this.levelConfigs[this.currentLevel] };
+    this.createProjectiles();
+    return true;
   }
 }

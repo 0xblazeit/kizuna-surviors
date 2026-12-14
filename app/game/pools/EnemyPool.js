@@ -1,9 +1,11 @@
-import EnemyBasic from "../entities/EnemyBasic";
+import { distanceSquared } from "@/lib/game-logic";
 import EnemyAdvanced from "../entities/EnemyAdvanced";
+import EnemyBasic from "../entities/EnemyBasic";
 import EnemyEpic from "../entities/EnemyEpic";
 import EnemyShooter from "../entities/EnemyShooter";
 
-// Enemy sprite constants
+const BLEND_MODE_NORMAL = 0;
+
 const ENEMY_SPRITES = [
   "enemy-basic-one",
   "enemy-basic-two",
@@ -31,6 +33,20 @@ const ENEMY_EPIC_SPRITES = [
   "enemy-epic-six",
 ];
 
+const INITIAL_POOL_SIZES = {
+  basic: 24,
+  advanced: 12,
+  epic: 6,
+  shooter: 10,
+};
+
+const MAX_POOL_SIZES = {
+  basic: 120,
+  advanced: 60,
+  epic: 30,
+  shooter: 40,
+};
+
 export class EnemyPool {
   constructor(scene) {
     this.scene = scene;
@@ -40,80 +56,72 @@ export class EnemyPool {
       epic: [],
       shooter: [],
     };
-    // Track active enemies per type
     this.activeEnemies = {
       basic: new Set(),
       advanced: new Set(),
       epic: new Set(),
       shooter: new Set(),
     };
-    this.poolSize = 300; // Increased from 200
-    this.maxPoolSize = 400; // Increased from 300
     this.lastCleanupTime = 0;
-    this.cleanupInterval = 5000; // Cleanup every 5 seconds
-    this.cleanupThreshold = 2000; // Increased from 1500 to allow more enemies on screen
-    this.maxCleanupPerInterval = 75; // Increased from 50 to handle more enemies
+    this.cleanupInterval = 5000;
+    this.cleanupThreshold = 1800;
+    this.maxCleanupPerInterval = 40;
   }
 
   initialize() {
-    console.log("🏊‍♂️ Initializing enemy pools...");
-
-    // Adjust pool sizes to ensure enough shooters
-    const poolSizes = {
-      basic: this.poolSize,
-      advanced: Math.floor(this.poolSize * 0.6),
-      epic: Math.floor(this.poolSize * 0.4),
-      shooter: Math.floor(this.poolSize * 0.6),
-    };
-
-    // Pre-create enemies for each type
-    Object.entries(poolSizes).forEach(([type, size]) => {
+    for (const [type, size] of Object.entries(INITIAL_POOL_SIZES)) {
       for (let i = 0; i < size; i++) {
         this._createEnemy(type);
       }
-      console.log(`✅ Created pool for ${type} enemies: ${size}`);
-    });
+    }
   }
 
   _createEnemy(type) {
     let enemy;
-    const spawnPos = { x: -1000, y: -1000 }; // Off-screen position
+    const offscreenX = -1000;
+    const offscreenY = -1000;
 
     switch (type) {
       case "basic":
         enemy = new EnemyBasic(
           this.scene,
-          spawnPos.x,
-          spawnPos.y,
-          ENEMY_SPRITES[Math.floor(Math.random() * ENEMY_SPRITES.length)]
+          offscreenX,
+          offscreenY,
+          ENEMY_SPRITES[Math.floor(Math.random() * ENEMY_SPRITES.length)],
         );
         break;
       case "advanced":
         enemy = new EnemyAdvanced(
           this.scene,
-          spawnPos.x,
-          spawnPos.y,
-          ENEMY_ADVANCED_SPRITES[Math.floor(Math.random() * ENEMY_ADVANCED_SPRITES.length)]
+          offscreenX,
+          offscreenY,
+          ENEMY_ADVANCED_SPRITES[Math.floor(Math.random() * ENEMY_ADVANCED_SPRITES.length)],
         );
         break;
       case "epic":
         enemy = new EnemyEpic(
           this.scene,
-          spawnPos.x,
-          spawnPos.y,
-          ENEMY_EPIC_SPRITES[Math.floor(Math.random() * ENEMY_EPIC_SPRITES.length)]
+          offscreenX,
+          offscreenY,
+          ENEMY_EPIC_SPRITES[Math.floor(Math.random() * ENEMY_EPIC_SPRITES.length)],
         );
         break;
       case "shooter":
-        enemy = new EnemyShooter(this.scene, spawnPos.x, spawnPos.y, "enemy-shooter");
+        enemy = new EnemyShooter(this.scene, offscreenX, offscreenY, "enemy-shooter");
         break;
+      default:
+        return null;
     }
 
-    // Set initial state
     enemy.active = false;
+    enemy.isDead = false;
     if (enemy.sprite) {
       enemy.sprite.setActive(false);
       enemy.sprite.setVisible(false);
+      if (enemy.sprite.body) {
+        enemy.sprite.body.setVelocity(0, 0);
+        enemy.sprite.body.enable = false;
+      }
     }
 
     this.pools[type].push(enemy);
@@ -121,242 +129,201 @@ export class EnemyPool {
   }
 
   spawn(type, x, y, config = {}) {
-    // Try to cleanup if needed
-    const now = Date.now();
+    const pool = this.pools[type];
+    if (!pool) return null;
+
+    const now = this.scene?.time?.now ?? Date.now();
     if (now - this.lastCleanupTime > this.cleanupInterval) {
       this._cleanupInactiveEnemies();
       this.lastCleanupTime = now;
     }
 
-    let enemy;
-    const pool = this.pools[type];
+    let enemy = pool.find((e) => !e.active && !e.isDead && e.sprite?.scene);
 
-    // First try to find an inactive enemy
-    enemy = pool.find((e) => !e.active && !e.isDead);
-
-    // If no inactive enemy found, try to force cleanup and search again
     if (!enemy) {
       this._cleanupInactiveEnemies();
-      enemy = pool.find((e) => !e.active && !e.isDead);
+      enemy = pool.find((e) => !e.active && !e.isDead && e.sprite?.scene);
     }
 
-    // If still no enemy and we haven't hit max size, create new one
-    if (!enemy && pool.length < this.maxPoolSize) {
-      console.log(`🔄 Creating new ${type} enemy - pool size: ${pool.length}`);
+    if (!enemy && pool.length < MAX_POOL_SIZES[type]) {
       enemy = this._createEnemy(type);
     }
 
-    // If we still don't have an enemy, try to recycle the oldest one
     if (!enemy) {
-      enemy = pool.find(
-        (e) => e.sprite && (e.sprite.x < -1000 || e.sprite.x > 4000 || e.sprite.y < -1000 || e.sprite.y > 4000)
-      );
-      if (enemy) {
-        this.despawn(enemy);
-      }
+      return null;
     }
 
-    // Configure and activate the enemy if we found one
-    if (enemy) {
-      this._configureEnemy(enemy, type, x, y, config);
-      console.log(`👾 Spawned ${type} enemy from pool (Active: ${this.activeEnemies[type].size}/${pool.length})`);
-      return enemy;
-    }
-
-    console.log(`⚠️ Could not spawn ${type} enemy - no available slots`);
-    return null;
+    this._configureEnemy(enemy, type, x, y, config);
+    return enemy;
   }
 
   _configureEnemy(enemy, type, x, y, config) {
-    // Reset enemy to default state
-    enemy.active = true;
-    enemy.isDead = false;
-    enemy.isStaggered = false;
-    enemy.movementEnabled = true;
-
-    if (enemy.sprite) {
-      // Reset position and visibility
-      enemy.sprite.setActive(true);
-      enemy.sprite.setVisible(true);
-      enemy.sprite.setPosition(x, y);
-
-      // Reset visual effects
-      enemy.sprite.setAlpha(1);
-      enemy.sprite.setBlendMode(Phaser.BlendModes.NORMAL);
-      enemy.sprite.clearTint();
-    }
-    enemy.x = x;
-    enemy.y = y;
-
-    // Apply type-specific configuration
     const baseConfig = this._getBaseConfig(type);
     const finalConfig = { ...baseConfig, ...config };
 
-    // Reset core properties
+    enemy.active = true;
+    enemy.isDead = false;
+    enemy.isStaggered = false;
+    enemy.isStunned = false;
+    enemy.movementEnabled = true;
+
     enemy.health = finalConfig.maxHealth;
     enemy.maxHealth = finalConfig.maxHealth;
     enemy.moveSpeed = finalConfig.moveSpeed;
     enemy.attackDamage = finalConfig.attackDamage;
 
-    // Reset combat timers
+    if (enemy.stats) {
+      enemy.stats.maxHealth = finalConfig.maxHealth;
+      enemy.stats.currentHealth = finalConfig.maxHealth;
+      enemy.stats.moveSpeed = finalConfig.moveSpeed;
+      enemy.stats.attackDamage = finalConfig.attackDamage;
+      enemy.stats.damage = finalConfig.attackDamage;
+    }
+
     enemy.lastAttackTime = 0;
     enemy.lastMoveTime = 0;
     enemy.lastTrailTime = 0;
-
-    if (enemy.sprite) {
-      enemy.sprite.setScale(finalConfig.scale);
-    }
 
     if (type === "shooter") {
       enemy.attackRange = finalConfig.attackRange;
       enemy.projectileSpeed = finalConfig.projectileSpeed;
     }
 
-    // Cancel any existing tweens on the sprite
-    if (enemy.sprite && this.scene) {
-      this.scene.tweens.killTweensOf(enemy.sprite);
+    if (enemy.sprite) {
+      this.scene?.tweens?.killTweensOf(enemy.sprite);
+      enemy.sprite.setActive(true);
+      enemy.sprite.setVisible(true);
+      enemy.sprite.setPosition(x, y);
+      enemy.sprite.setScale(finalConfig.scale);
+      enemy.sprite.setAlpha(1);
+      enemy.sprite.setBlendMode(BLEND_MODE_NORMAL);
+      enemy.sprite.clearTint();
+
+      if (!enemy.sprite.body && this.scene?.physics) {
+        this.scene.physics.add.existing(enemy.sprite);
+      }
+      if (enemy.sprite.body) {
+        enemy.sprite.body.enable = true;
+        enemy.sprite.body.setVelocity(0, 0);
+      }
     }
 
-    // Track active enemy
+    enemy.onSpawn?.();
     this.activeEnemies[type].add(enemy);
   }
 
   despawn(enemy) {
     if (!enemy) return;
 
-    // If the enemy was killed but hasn't processed death yet, call die()
-    if (enemy.health <= 0 && !enemy.isDead) {
-      enemy.die();
-      return; // die() will call despawn again after death animation
-    }
-
-    // Reset enemy state
     enemy.isDead = false;
     enemy.active = false;
-    if (enemy.sprite) {
+    enemy.onDespawn?.();
+
+    if (enemy.sprite?.scene) {
+      this.scene?.tweens?.killTweensOf(enemy.sprite);
       enemy.sprite.setActive(false);
       enemy.sprite.setVisible(false);
       enemy.sprite.setPosition(-1000, -1000);
+      if (enemy.sprite.body) {
+        enemy.sprite.body.setVelocity(0, 0);
+        enemy.sprite.body.enable = false;
+      }
     }
 
-    // Remove from active enemies set
-    this.activeEnemies[enemy.type].delete(enemy);
+    if (this.scene?.enemies) {
+      const idx = this.scene.enemies.indexOf(enemy);
+      if (idx > -1) {
+        this.scene.enemies.splice(idx, 1);
+      }
+    }
+
+    this.activeEnemies[enemy.type]?.delete(enemy);
   }
 
   _getBaseConfig(type) {
-    const waveScaling = this.scene.gameState.waveScaling;
-
-    const configs = {
-      basic: {
-        maxHealth: Math.floor(75 + Math.random() * 150) * waveScaling.healthMultiplier,
-        moveSpeed: (0.88 + Math.random() * 0.8) * waveScaling.speedMultiplier,
-        attackDamage: 10 * waveScaling.damageMultiplier,
-        scale: 0.3 + Math.random() * 0.2,
-      },
-      advanced: {
-        maxHealth: 300 * waveScaling.healthMultiplier,
-        moveSpeed: (0.8 + Math.random() * 0.4) * waveScaling.speedMultiplier,
-        attackDamage: 15 * waveScaling.damageMultiplier,
-        scale: 0.55 + Math.random() * 0.2,
-      },
-      epic: {
-        maxHealth: 600 * waveScaling.healthMultiplier,
-        moveSpeed: (0.8 + Math.random() * 0.4) * waveScaling.speedMultiplier,
-        attackDamage: 20 * waveScaling.damageMultiplier,
-        scale: 0.55 + Math.random() * 0.2,
-      },
-      shooter: {
-        maxHealth: 300 * waveScaling.healthMultiplier,
-        moveSpeed: (0.7 + Math.random() * 0.2) * waveScaling.speedMultiplier,
-        attackDamage: 8 * waveScaling.damageMultiplier,
-        scale: 0.25 + Math.random() * 0.3,
-        attackRange: 250 + Math.random() * 200,
-        projectileSpeed: 125 + Math.random() * 375,
-      },
+    const waveScaling = this.scene?.gameState?.waveScaling || {
+      healthMultiplier: 1,
+      damageMultiplier: 1,
+      speedMultiplier: 1,
     };
+    const healthMul = Number.isFinite(waveScaling.healthMultiplier) ? waveScaling.healthMultiplier : 1;
+    const damageMul = Number.isFinite(waveScaling.damageMultiplier) ? waveScaling.damageMultiplier : 1;
+    const speedMul = Number.isFinite(waveScaling.speedMultiplier) ? waveScaling.speedMultiplier : 1;
 
-    return configs[type];
+    switch (type) {
+      case "basic":
+        return {
+          maxHealth: Math.round((75 + Math.random() * 100) * healthMul),
+          moveSpeed: (1.0 + Math.random() * 0.65) * speedMul,
+          attackDamage: Math.round(8 * damageMul),
+          scale: 0.32 + Math.random() * 0.16,
+        };
+      case "advanced":
+        return {
+          maxHealth: Math.round(240 * healthMul),
+          moveSpeed: (1.0 + Math.random() * 0.45) * speedMul,
+          attackDamage: Math.round(14 * damageMul),
+          scale: 0.45 + Math.random() * 0.15,
+        };
+      case "epic":
+        return {
+          maxHealth: Math.round(520 * healthMul),
+          moveSpeed: (1.1 + Math.random() * 0.4) * speedMul,
+          attackDamage: Math.round(20 * damageMul),
+          scale: 0.55 + Math.random() * 0.15,
+        };
+      case "shooter":
+        return {
+          maxHealth: Math.round(180 * healthMul),
+          moveSpeed: (0.85 + Math.random() * 0.25) * speedMul,
+          attackDamage: Math.round(10 * damageMul),
+          scale: 0.35 + Math.random() * 0.2,
+          attackRange: 280 + Math.random() * 160,
+          projectileSpeed: 180 + Math.random() * 200,
+        };
+      default:
+        return {
+          maxHealth: 100,
+          moveSpeed: 1.2,
+          attackDamage: 8,
+          scale: 0.4,
+        };
+    }
   }
 
   _cleanupInactiveEnemies() {
-    if (!this.scene.player) return;
+    if (!this.scene?.player) return;
 
     let totalCleaned = 0;
-    const playerPos = {
-      x: this.scene.player.x,
-      y: this.scene.player.y,
-    };
+    const playerX = this.scene.player.x;
+    const playerY = this.scene.player.y;
+    const thresholdSq = this.cleanupThreshold * this.cleanupThreshold;
 
-    // Keep track of cleaned enemies to avoid double counting
-    const cleanedEnemies = new Set();
+    for (const pool of Object.values(this.pools)) {
+      for (let i = 0; i < pool.length && totalCleaned < this.maxCleanupPerInterval; i++) {
+        const enemy = pool[i];
+        if (!enemy?.active) continue;
 
-    Object.entries(this.pools).forEach(([type, pool]) => {
-      if (totalCleaned >= this.maxCleanupPerInterval) return;
-
-      // First, clean up inactive/dead enemies
-      pool.forEach((enemy) => {
-        if (totalCleaned >= this.maxCleanupPerInterval || cleanedEnemies.has(enemy)) return;
-
-        if (!enemy.active || enemy.isDead || !enemy.sprite || !enemy.sprite.active) {
-          this._resetEnemy(enemy);
-          cleanedEnemies.add(enemy);
+        if (enemy.isDead || !enemy.sprite || !enemy.sprite.active) {
+          this.despawn(enemy);
           totalCleaned++;
+          continue;
         }
-      });
 
-      // Then clean up distant enemies
-      const activeEnemies = pool.filter((enemy) => enemy.active && enemy.sprite && !cleanedEnemies.has(enemy));
-
-      // Sort by distance and clean up furthest enemies
-      const enemiesWithDistance = activeEnemies
-        .map((enemy) => ({
-          enemy,
-          distanceSquared: Math.pow(enemy.sprite.x - playerPos.x, 2) + Math.pow(enemy.sprite.y - playerPos.y, 2),
-        }))
-        .sort((a, b) => b.distanceSquared - a.distanceSquared);
-
-      for (const { enemy, distanceSquared } of enemiesWithDistance) {
-        if (totalCleaned >= this.maxCleanupPerInterval || cleanedEnemies.has(enemy)) break;
-
-        if (distanceSquared > this.cleanupThreshold * this.cleanupThreshold) {
-          this._resetEnemy(enemy);
-          cleanedEnemies.add(enemy);
+        const distSq = distanceSquared(enemy.sprite.x, enemy.sprite.y, playerX, playerY);
+        if (distSq > thresholdSq) {
+          this.despawn(enemy);
           totalCleaned++;
         }
       }
-
-      // Log pool status
-      const activeCount = pool.filter(
-        (enemy) => enemy.active && enemy.sprite && enemy.sprite.active && !cleanedEnemies.has(enemy)
-      ).length;
-
-      if (activeCount > 0) {
-        console.log(`🧹 Pool ${type}: ${activeCount} active / ${pool.length} total`);
-      }
-    });
-
-    if (totalCleaned > 0) {
-      console.log(`♻️ Recycled ${totalCleaned} enemies`);
     }
-  }
-
-  _resetEnemy(enemy) {
-    enemy.isDead = false;
-    enemy.active = false;
-    if (enemy.sprite) {
-      enemy.sprite.setActive(false);
-      enemy.sprite.setVisible(false);
-      enemy.sprite.setPosition(-1000, -1000);
-    }
-    this.activeEnemies[enemy.type].delete(enemy);
   }
 
   cleanup() {
-    console.log("🧹 Cleaning up enemy pools...");
-    for (const type in this.pools) {
-      this.pools[type].forEach((enemy) => {
-        enemy.destroy();
-      });
+    for (const type of Object.keys(this.pools)) {
+      for (const enemy of this.pools[type]) {
+        enemy?.destroyPermanent?.();
+      }
       this.pools[type] = [];
       this.activeEnemies[type].clear();
     }

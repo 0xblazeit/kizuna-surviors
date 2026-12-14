@@ -1,3 +1,4 @@
+import { distanceSquared } from "@/lib/game-logic";
 import { BaseWeapon } from "./BaseWeapon.js";
 
 class ShurikenStormWeapon extends BaseWeapon {
@@ -7,7 +8,6 @@ class ShurikenStormWeapon extends BaseWeapon {
     this.name = "Shapecraft Survivors Genesis";
     this.description = "Unleash a barrage of homing shurikens that slice through enemies";
 
-    // Level-up configurations
     this.levelConfigs = {
       1: {
         damage: 15,
@@ -22,9 +22,6 @@ class ShurikenStormWeapon extends BaseWeapon {
         spreadAngle: 0,
         homingSpeed: 0.1,
         orbitTime: 0.5,
-        pixelSize: 8,
-        particleCount: 8,
-        glitchIntensity: 0.1,
       },
       2: {
         damage: 20,
@@ -130,62 +127,49 @@ class ShurikenStormWeapon extends BaseWeapon {
       },
     };
 
-    // Initialize at level 1
     this.currentLevel = 1;
     this.maxLevel = 8;
     this.stats = { ...this.levelConfigs[this.currentLevel] };
 
-    // Calculate max projectiles needed from level configs
-    const maxProjectilesPerLevel = Object.values(this.levelConfigs).map((config) => config.projectileCount);
-    const maxProjectilesNeeded = Math.max(...maxProjectilesPerLevel);
+    const maxProjectilesNeeded = Math.max(...Object.values(this.levelConfigs).map((c) => c.projectileCount));
 
-    // Initialize object pool
     this.projectilePool = {
       objects: [],
-      maxSize: maxProjectilesNeeded * 2, // Double to handle pierce and cooldown overlap
-
-      // Get an available object from the pool
+      maxSize: maxProjectilesNeeded * 3,
       get() {
         return this.objects.find((obj) => !obj.active);
       },
-
-      // Return an object to the pool
       return(obj) {
+        if (!obj) return;
         obj.active = false;
-        obj.sprite.setActive(false).setVisible(false);
-        obj.sprite.body.setVelocity(0, 0);
-
-        // Clean up trail effects
-        if (obj.trailEffects) {
-          obj.trailEffects.forEach((effect) => {
-            if (effect.sprite) {
-              effect.sprite.destroy();
-            }
-          });
-          obj.trailEffects = [];
+        obj.hitEnemies.clear();
+        if (obj.sprite?.scene) {
+          obj.sprite.setActive(false).setVisible(false);
+          if (obj.sprite.body) {
+            obj.sprite.body.setVelocity(0, 0);
+            obj.sprite.body.enable = false;
+          }
         }
       },
     };
 
-    // Create initial pool of projectiles
     this.createProjectilePool();
   }
 
   createProjectilePool() {
     for (let i = 0; i < this.projectilePool.maxSize; i++) {
-      const sprite = this.scene.physics.add.sprite(0, 0, "weapon-ss-projectile");
-
-      // Basic projectile setup with original sprite color
-      sprite.setDisplaySize(48, 48);
+      const sprite = this.scene.physics.add.sprite(-1000, -1000, "weapon-ss-projectile");
       sprite.setScale(this.stats.scale);
       sprite.setDepth(5);
       sprite.setVisible(false);
       sprite.setActive(false);
+      if (sprite.body) {
+        sprite.body.enable = false;
+      }
 
-      const projectile = {
+      this.projectilePool.objects.push({
         sprite,
         active: false,
-        trailEffects: [],
         pierceCount: this.stats.pierce,
         rotationAngle: 0,
         phase: "orbit",
@@ -194,14 +178,9 @@ class ShurikenStormWeapon extends BaseWeapon {
         targetEnemy: null,
         startX: 0,
         startY: 0,
-      };
-
-      this.projectilePool.objects.push(projectile);
+        hitEnemies: new Set(),
+      });
     }
-  }
-
-  getInactiveProjectile() {
-    return this.projectilePool.get();
   }
 
   deactivateProjectile(proj) {
@@ -209,21 +188,22 @@ class ShurikenStormWeapon extends BaseWeapon {
   }
 
   fireProjectile(angleOffset) {
-    const proj = this.getInactiveProjectile();
-    if (!proj) {
-      console.warn("No projectiles available in pool");
-      return;
-    }
+    const proj = this.projectilePool.get();
+    if (!proj?.sprite?.scene || !this.player?.sprite) return;
 
     const startX = this.player.sprite.x;
     const startY = this.player.sprite.y;
 
     proj.active = true;
+    proj.hitEnemies.clear();
     proj.sprite.setActive(true).setVisible(true);
     proj.sprite.setPosition(startX, startY);
     proj.sprite.setScale(this.stats.scale);
+    if (proj.sprite.body) {
+      proj.sprite.body.enable = true;
+      proj.sprite.body.setVelocity(Math.cos(angleOffset) * this.stats.speed, Math.sin(angleOffset) * this.stats.speed);
+    }
 
-    // Initialize projectile state
     proj.phase = "orbit";
     proj.startX = startX;
     proj.startY = startY;
@@ -231,288 +211,209 @@ class ShurikenStormWeapon extends BaseWeapon {
     proj.orbitTime = 0;
     proj.rotationAngle = 0;
     proj.pierceCount = this.stats.pierce;
-    proj.trailEffects = [];
-
-    // Set initial velocity
-    const velocity = {
-      x: Math.cos(angleOffset) * this.stats.speed,
-      y: Math.sin(angleOffset) * this.stats.speed,
-    };
-    proj.sprite.body.setVelocity(velocity.x, velocity.y);
+    proj.targetEnemy = null;
   }
 
   update(time, delta) {
     if (!super.update(time, delta)) return;
 
-    // Auto-fire if cooldown has passed
-    if (time - this.lastFiredTime >= this.stats.cooldown) {
-      this.attack(time);
-    }
+    const step = delta / 1000;
+    const enemies = this.scene.enemies || [];
+    const collisionThresholdSq = 45 * 45;
+    const rangeSq = this.stats.range * this.stats.range;
 
-    // Update active projectiles from pool
-    this.projectilePool.objects.forEach((proj) => {
-      if (!proj.active || !proj.sprite || !proj.sprite.active) return;
+    for (let p = 0; p < this.projectilePool.objects.length; p++) {
+      const proj = this.projectilePool.objects[p];
+      if (!proj.active || !proj.sprite?.active) continue;
 
-      // Update shuriken rotation
-      proj.rotationAngle += this.stats.rotationSpeed * (delta / 1000);
+      proj.rotationAngle += this.stats.rotationSpeed * step;
       proj.sprite.setRotation(proj.rotationAngle);
 
-      // Update projectile position based on phase
-      switch (proj.phase) {
-        case "orbit":
-          // Update orbit time
-          proj.orbitTime += delta / 1000;
+      if (proj.phase === "orbit") {
+        proj.orbitTime += step;
+        proj.startX = this.player.sprite.x;
+        proj.startY = this.player.sprite.y;
+        proj.orbitAngle += this.stats.rotationSpeed * step;
+        proj.sprite.setPosition(
+          proj.startX + Math.cos(proj.orbitAngle) * 50,
+          proj.startY + Math.sin(proj.orbitAngle) * 50,
+        );
 
-          // Update player reference position
-          proj.startX = this.player.sprite.x;
-          proj.startY = this.player.sprite.y;
-
-          // Calculate orbit position
-          const orbitRadius = 50;
-          proj.orbitAngle += this.stats.rotationSpeed * (delta / 1000);
-          const orbitX = proj.startX + Math.cos(proj.orbitAngle) * orbitRadius;
-          const orbitY = proj.startY + Math.sin(proj.orbitAngle) * orbitRadius;
-          proj.sprite.setPosition(orbitX, orbitY);
-
-          // Transition to seeking phase after orbit time
-          if (proj.orbitTime >= this.stats.orbitTime) {
-            const closestEnemy = this.findClosestEnemy(proj.sprite.x, proj.sprite.y);
-            if (closestEnemy) {
-              proj.phase = "seeking";
-              proj.targetEnemy = closestEnemy;
-            }
-          }
-          break;
-
-        case "seeking":
-          if (
-            !proj.targetEnemy ||
-            !proj.targetEnemy.sprite ||
-            !proj.targetEnemy.sprite.active ||
-            proj.targetEnemy.isDead
-          ) {
-            proj.targetEnemy = this.findClosestEnemy(proj.sprite.x, proj.sprite.y);
-            if (!proj.targetEnemy) break;
-          }
-
-          // Calculate direction to target
-          const dx = proj.targetEnemy.sprite.x - proj.sprite.x;
-          const dy = proj.targetEnemy.sprite.y - proj.sprite.y;
-          const angle = Math.atan2(dy, dx);
-
-          // Update velocity with homing effect
-          const currentVelX = proj.sprite.body.velocity.x;
-          const currentVelY = proj.sprite.body.velocity.y;
-          const targetVelX = Math.cos(angle) * this.stats.speed;
-          const targetVelY = Math.sin(angle) * this.stats.speed;
-
-          // Interpolate between current and target velocity
-          proj.sprite.body.setVelocity(
-            currentVelX + (targetVelX - currentVelX) * this.stats.homingSpeed,
-            currentVelY + (targetVelY - currentVelY) * this.stats.homingSpeed
-          );
-
-          // Check for enemy collisions
-          const enemies = this.scene.enemies?.filter((e) => e && e.sprite && e.sprite.active && !e.isDead) || [];
-
-          enemies.forEach((enemy) => {
-            if (proj.active && proj.pierceCount > 0) {
-              const distance = Phaser.Math.Distance.Between(
-                proj.sprite.x,
-                proj.sprite.y,
-                enemy.sprite.x,
-                enemy.sprite.y
-              );
-
-              // Collision thresholds
-              const projRadius = 25;
-              const enemyRadius = 25;
-              const collisionThreshold = projRadius + enemyRadius;
-
-              if (distance < collisionThreshold) {
-                this.handleHit(enemy, proj);
-              }
-            }
-          });
-
-          // Check if projectile is out of range
-          const distanceFromStart = Phaser.Math.Distance.Between(
-            proj.sprite.x,
-            proj.sprite.y,
-            proj.startX,
-            proj.startY
-          );
-          if (distanceFromStart > this.stats.range) {
+        if (proj.orbitTime >= this.stats.orbitTime) {
+          const closestEnemy = this.findClosestEnemy(proj.sprite.x, proj.sprite.y);
+          if (closestEnemy) {
+            proj.phase = "seeking";
+            proj.targetEnemy = closestEnemy;
+          } else {
             this.deactivateProjectile(proj);
           }
-          break;
+        }
+        continue;
       }
-    });
+
+      if (proj.phase === "seeking") {
+        if (
+          !proj.targetEnemy ||
+          proj.targetEnemy.isDead ||
+          !proj.targetEnemy.active ||
+          !proj.targetEnemy.sprite?.active
+        ) {
+          proj.targetEnemy = this.findClosestEnemy(proj.sprite.x, proj.sprite.y);
+          if (!proj.targetEnemy) {
+            this.deactivateProjectile(proj);
+            continue;
+          }
+        }
+
+        const dx = proj.targetEnemy.sprite.x - proj.sprite.x;
+        const dy = proj.targetEnemy.sprite.y - proj.sprite.y;
+        const angle = Math.atan2(dy, dx);
+
+        if (proj.sprite.body) {
+          const vx = proj.sprite.body.velocity.x;
+          const vy = proj.sprite.body.velocity.y;
+          proj.sprite.body.setVelocity(
+            vx + (Math.cos(angle) * this.stats.speed - vx) * this.stats.homingSpeed,
+            vy + (Math.sin(angle) * this.stats.speed - vy) * this.stats.homingSpeed,
+          );
+        }
+
+        for (let i = 0; i < enemies.length; i++) {
+          if (!proj.active || proj.pierceCount <= 0) break;
+          const enemy = enemies[i];
+          if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) continue;
+          if (proj.hitEnemies.has(enemy.id)) continue;
+
+          if (distanceSquared(proj.sprite.x, proj.sprite.y, enemy.sprite.x, enemy.sprite.y) < collisionThresholdSq) {
+            this.handleHit(enemy, proj);
+          }
+        }
+
+        if (proj.active && distanceSquared(proj.sprite.x, proj.sprite.y, proj.startX, proj.startY) > rangeSq) {
+          this.deactivateProjectile(proj);
+        }
+      }
+    }
   }
 
   findClosestEnemy(x, y) {
-    const enemies = this.scene.enemies
-      ? this.scene.enemies.filter((e) => e && e.sprite && e.sprite.active && !e.isDead)
-      : [];
-
+    const enemies = this.scene.enemies || [];
     let closest = null;
-    let closestDist = Infinity;
+    let closestDistSq = Infinity;
 
-    enemies.forEach((enemy) => {
-      const dist = Phaser.Math.Distance.Between(x, y, enemy.sprite.x, enemy.sprite.y);
-      if (dist < closestDist) {
+    for (let i = 0; i < enemies.length; i++) {
+      const enemy = enemies[i];
+      if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) continue;
+      const distSq = distanceSquared(x, y, enemy.sprite.x, enemy.sprite.y);
+      if (distSq < closestDistSq) {
         closest = enemy;
-        closestDist = dist;
+        closestDistSq = distSq;
       }
-    });
+    }
 
     return closest;
   }
 
   handleHit(enemy, proj) {
-    if (!enemy || !enemy.sprite || !enemy.sprite.active || enemy.isDead) {
-      return;
-    }
+    if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) return;
 
-    // Apply damage and screen shake
+    proj.hitEnemies.add(enemy.id);
+    const hitX = enemy.sprite.x;
+    const hitY = enemy.sprite.y;
+
     enemy.takeDamage(this.stats.damage);
-    this.scene.cameras.main.shake(50, 0.002);
+    this.scene.cameras?.main?.shake(40, 0.0015);
+    this.createHitEffect(hitX, hitY);
 
-    // Create hit effect
-    this.createHitEffect(enemy, proj);
-
-    // Apply knockback
-    const hitAngle = Math.atan2(enemy.sprite.y - proj.sprite.y, enemy.sprite.x - proj.sprite.x);
-    enemy.sprite.body.velocity.x += Math.cos(hitAngle) * this.stats.knockbackForce;
-    enemy.sprite.body.velocity.y += Math.sin(hitAngle) * this.stats.knockbackForce;
-
-    // Handle max level shadow clone effect
-    if (this.currentLevel === 8 && this.stats.shadowClone) {
-      this.createShadowClone(enemy);
+    if (!enemy.isDead && enemy.active && enemy.sprite?.active && enemy.sprite.body) {
+      const hitAngle = Math.atan2(hitY - proj.sprite.y, hitX - proj.sprite.x);
+      enemy.sprite.body.velocity.x += Math.cos(hitAngle) * this.stats.knockbackForce;
+      enemy.sprite.body.velocity.y += Math.sin(hitAngle) * this.stats.knockbackForce;
     }
 
-    // Reduce pierce count
+    if (this.currentLevel === this.maxLevel && this.stats.shadowClone) {
+      this.createShadowClone(enemy, hitX, hitY);
+    }
+
     proj.pierceCount--;
     if (proj.pierceCount <= 0) {
       this.deactivateProjectile(proj);
-    }
-
-    // Find new target if current one is dead
-    if (enemy === proj.targetEnemy) {
+    } else if (enemy === proj.targetEnemy) {
       proj.targetEnemy = this.findClosestEnemy(proj.sprite.x, proj.sprite.y);
     }
   }
 
-  createHitEffect(enemy, projectile) {
-    const numParticles = 8;
-    const colors = [0xff00ff, 0x00ffff, 0xff0000, 0x0000ff];
+  createHitEffect(x, y) {
+    if (!this.scene?.sys?.isActive()) return;
+    const colors = [0xff00ff, 0x00ffff, 0xff4466, 0x4488ff];
 
-    // Create glitch effect at hit point
+    // Pure tint/scale glitch effect without unregistered custom WebGL pipelines
     for (let i = 0; i < 3; i++) {
-      const glitchSprite = this.scene.add.sprite(enemy.sprite.x, enemy.sprite.y, "weapon-ss-projectile");
-      glitchSprite.setPipeline("Pixelation");
-      glitchSprite.pipeline.set2f("resolution", window.innerWidth, window.innerHeight);
-      glitchSprite.pipeline.set1f("pixelSize", 12);
-      glitchSprite.setScale(0.8);
-      glitchSprite.setAlpha(0.8);
-      glitchSprite.setTint(colors[Math.floor(Math.random() * colors.length)]);
+      const glitchSprite = this.scene.add.sprite(x, y, "weapon-ss-projectile");
+      glitchSprite.setScale(0.45);
+      glitchSprite.setAlpha(0.75);
+      glitchSprite.setTint(colors[i % colors.length]);
+      glitchSprite.setDepth(9);
 
-      // Intense but brief glitch animation
       this.scene.tweens.add({
         targets: glitchSprite,
-        x: glitchSprite.x + (Math.random() - 0.5) * 50,
-        y: glitchSprite.y + (Math.random() - 0.5) * 50,
-        scaleX: 0.2,
-        scaleY: 0.2,
+        x: x + (Math.random() - 0.5) * 44,
+        y: y + (Math.random() - 0.5) * 44,
+        scaleX: 0.12,
+        scaleY: 0.12,
         alpha: 0,
-        duration: 300,
-        ease: "Power2",
-        onUpdate: () => {
-          if (Math.random() < 0.3) {
-            // 30% chance per frame
-            glitchSprite.x += (Math.random() - 0.5) * 20;
-            glitchSprite.y += (Math.random() - 0.5) * 20;
-            glitchSprite.setTint(colors[Math.floor(Math.random() * colors.length)]);
-          }
-        },
-        onComplete: () => {
-          glitchSprite.destroy();
-        },
-      });
-    }
-
-    // Regular particle effects
-    for (let i = 0; i < numParticles; i++) {
-      const angle = (i / numParticles) * Math.PI * 2;
-      const speed = Math.random() * 150 + 100;
-
-      const particle = this.scene.add.sprite(enemy.sprite.x, enemy.sprite.y, "weapon-ss-projectile");
-      particle.setScale(0.4);
-      particle.setTint(colors[Math.floor(Math.random() * colors.length)]);
-      particle.setAlpha(0.8);
-
-      const effectData = {
-        sprite: particle,
-        velocityX: Math.cos(angle) * speed,
-        velocityY: Math.sin(angle) * speed,
-        rotationSpeed: (Math.random() - 0.5) * 12,
-        active: true,
-      };
-
-      if (!projectile.trailEffects) projectile.trailEffects = [];
-      projectile.trailEffects.push(effectData);
-
-      this.scene.tweens.add({
-        targets: particle,
-        scale: 0.1,
-        alpha: 0,
-        duration: 500,
+        duration: 240,
         ease: "Power2",
         onComplete: () => {
-          effectData.active = false;
-          particle.destroy();
+          if (glitchSprite.scene) glitchSprite.destroy();
         },
       });
     }
   }
 
-  createShadowClone(enemy) {
-    const enemies = this.scene.enemies.filter(
-      (e) =>
-        e &&
-        e.sprite &&
-        e.sprite.active &&
-        !e.isDead &&
-        e !== enemy &&
-        Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, e.sprite.x, e.sprite.y) <= this.stats.cloneRadius
-    );
+  createShadowClone(sourceEnemy, originX, originY) {
+    const enemies = this.scene.enemies || [];
+    const radiusSq = this.stats.cloneRadius * this.stats.cloneRadius;
 
-    enemies.forEach((targetEnemy) => {
-      targetEnemy.takeDamage(this.stats.cloneDamage);
+    for (let i = 0; i < enemies.length; i++) {
+      const targetEnemy = enemies[i];
+      if (
+        !targetEnemy ||
+        targetEnemy === sourceEnemy ||
+        targetEnemy.isDead ||
+        !targetEnemy.active ||
+        !targetEnemy.sprite?.active
+      ) {
+        continue;
+      }
 
-      // Create shadow clone effect
-      const shadow = this.scene.add.sprite(targetEnemy.sprite.x, targetEnemy.sprite.y, "weapon-ss-projectile");
-      shadow.setScale(this.stats.scale);
-      shadow.setAlpha(0.5);
-      shadow.setTint(0x4b0082);
+      if (distanceSquared(originX, originY, targetEnemy.sprite.x, targetEnemy.sprite.y) <= radiusSq) {
+        const tx = targetEnemy.sprite.x;
+        const ty = targetEnemy.sprite.y;
+        targetEnemy.takeDamage(this.stats.cloneDamage);
 
-      this.scene.tweens.add({
-        targets: shadow,
-        alpha: 0,
-        scale: this.stats.scale * 2,
-        duration: 300,
-        ease: "Power2",
-        onComplete: () => {
-          shadow.destroy();
-        },
-      });
-    });
+        const shadow = this.scene.add.sprite(tx, ty, "weapon-ss-projectile");
+        shadow.setScale(this.stats.scale);
+        shadow.setAlpha(0.5);
+        shadow.setTint(0x4b0082);
+        shadow.setDepth(9);
+
+        this.scene.tweens.add({
+          targets: shadow,
+          alpha: 0,
+          scale: this.stats.scale * 1.8,
+          duration: 260,
+          ease: "Power2",
+          onComplete: () => {
+            if (shadow.scene) shadow.destroy();
+          },
+        });
+      }
+    }
   }
 
   attack(time) {
     this.lastFiredTime = time;
-
-    // Fire multiple projectiles based on projectileCount
     for (let i = 0; i < this.stats.projectileCount; i++) {
       const angleOffset = (i - (this.stats.projectileCount - 1) / 2) * ((this.stats.spreadAngle * Math.PI) / 180);
       this.fireProjectile(angleOffset);
@@ -520,17 +421,15 @@ class ShurikenStormWeapon extends BaseWeapon {
   }
 
   levelUp() {
-    if (this.currentLevel < this.maxLevel) {
-      this.currentLevel++;
-      this.stats = { ...this.levelConfigs[this.currentLevel] };
-
-      // Update existing projectiles with new stats
-      this.projectilePool.objects.forEach((proj) => {
-        if (proj.sprite) {
-          proj.sprite.setScale(this.stats.scale);
-        }
-      });
-    }
+    if (this.currentLevel >= this.maxLevel) return false;
+    this.currentLevel++;
+    this.stats = { ...this.levelConfigs[this.currentLevel] };
+    this.projectilePool.objects.forEach((proj) => {
+      if (proj.sprite?.scene) {
+        proj.sprite.setScale(this.stats.scale);
+      }
+    });
+    return true;
   }
 }
 

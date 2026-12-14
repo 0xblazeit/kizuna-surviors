@@ -1,52 +1,52 @@
-class XPGem {
-  static MAX_GEMS = 50; // Keep this static as it's a constant
+import { distanceSquared } from "@/lib/game-logic";
 
-  // Static method to calculate XP value based on game time and enemy tier
-  static calculateXPValue(scene, basexp = 50) {
-    const gameTime = scene.gameTime || 0;
+const BLEND_MODE_ADD = 1;
+
+class XPGem {
+  static MAX_GEMS = 50;
+
+  static calculateXPValue(scene, baseXP = 50) {
+    const gameTime = scene?.gameState?.gameTimer || 0;
     const timeMultiplier = 1 + gameTime / 600;
     const cappedMultiplier = Math.min(3, timeMultiplier);
-    return Math.floor(basexp * cappedMultiplier);
+    return Math.floor(baseXP * cappedMultiplier);
+  }
+
+  static spawn(scene, x, y, baseXPValue = 50, scale = 0.15) {
+    if (!scene) return null;
+    if (!scene.gemCount) scene.gemCount = 0;
+    if (scene.gemCount >= XPGem.MAX_GEMS) return null;
+    return new XPGem(scene, x, y, baseXPValue, scale);
   }
 
   constructor(scene, x, y, baseXPValue = 50, scale = 0.15) {
-    // Check if we're at the gem limit using scene's counter
-    if (!scene.gemCount) scene.gemCount = 0;
-    if (scene.gemCount >= XPGem.MAX_GEMS) {
-      return null;
-    }
-
-    scene.gemCount++; // Increment scene's counter instead of static
     this.scene = scene;
     this.isCollected = false;
 
-    // Calculate scaled XP value
+    scene.gemCount = (scene.gemCount || 0) + 1;
     this.xpValue = XPGem.calculateXPValue(scene, baseXPValue);
 
-    // Create gem sprite with correct texture key
     this.sprite = scene.add.image(x, y, "powerup-xp-gem");
     this.sprite.setScale(scale);
-    this.sprite.setDepth(5); // Set above ground items but below players
+    this.sprite.setDepth(5);
 
-    // Add floating animation with larger range and smoother motion
-    scene.tweens.add({
-      targets: [this.sprite, this.glow], // Apply to both sprite and glow
-      y: y - 15, // Increased float height
-      duration: 2000, // Slower, smoother motion
+    this.glow = scene.add.image(x, y, "powerup-xp-gem");
+    this.glow.setScale(scale * 1.2);
+    this.glow.setAlpha(0.3);
+    this.glow.setBlendMode(BLEND_MODE_ADD);
+    this.glow.setDepth(4);
+
+    // Create tweens AFTER both sprite and glow exist
+    this.floatTween = scene.tweens.add({
+      targets: [this.sprite, this.glow],
+      y: y - 12,
+      duration: 1800,
       yoyo: true,
       repeat: -1,
       ease: "Sine.easeInOut",
     });
 
-    // Add glow effect with correct texture key
-    this.glow = scene.add.image(x, y, "powerup-xp-gem");
-    this.glow.setScale(scale * 1.2); // Slightly larger than the gem
-    this.glow.setAlpha(0.3);
-    this.glow.setBlendMode(Phaser.BlendModes.ADD);
-    this.glow.setDepth(4); // Below the main gem
-
-    // Animate the glow
-    scene.tweens.add({
+    this.glowTween = scene.tweens.add({
       targets: this.glow,
       alpha: 0.1,
       scale: scale * 1.4,
@@ -56,90 +56,88 @@ class XPGem {
       ease: "Sine.easeInOut",
     });
 
-    // Scale color based on XP value
-    const valueRatio = this.xpValue / baseXPValue;
-    if (valueRatio >= 4) {
-      this.sprite.setTint(0xffd700); // Gold for 4x or higher
+    const valueRatio = this.xpValue / Math.max(1, baseXPValue);
+    if (valueRatio >= 2.5) {
+      this.sprite.setTint(0xffd700);
       this.glow.setTint(0xffd700);
-    } else if (valueRatio >= 2.5) {
-      this.sprite.setTint(0xff00ff); // Purple for 2.5x-4x
+    } else if (valueRatio >= 1.8) {
+      this.sprite.setTint(0xff00ff);
       this.glow.setTint(0xff00ff);
-    } else if (valueRatio >= 1.5) {
-      this.sprite.setTint(0x00ffff); // Cyan for 1.5x-2.5x
+    } else if (valueRatio >= 1.3) {
+      this.sprite.setTint(0x00ffff);
       this.glow.setTint(0x00ffff);
     }
   }
 
   update(player) {
-    if (this.isCollected || !this.sprite || !player) return;
+    if (this.isCollected || !this.sprite || !player?.sprite || player.isDead) return;
 
-    const distance = Phaser.Math.Distance.Between(this.sprite.x, this.sprite.y, player.x, player.y);
+    const ACTIVATION_DISTANCE = 95;
+    const COLLECTION_DISTANCE = 25;
 
-    // Define attraction parameters
-    const ACTIVATION_DISTANCE = 80; // Reduced from 100
-    const COLLECTION_DISTANCE = 25; // Reduced from 35
-    const BASE_SPEED = 0.5; // Reduced from 0.8
-    const ORBITAL_SPEED = 0.04; // Reduced from 0.06
+    const distSq = distanceSquared(this.sprite.x, this.sprite.y, player.x, player.y);
+    if (distSq > ACTIVATION_DISTANCE * ACTIVATION_DISTANCE) return;
 
-    // Only process gems within activation distance
-    if (distance <= ACTIVATION_DISTANCE) {
-      // Calculate angle to player
+    const distance = Math.sqrt(distSq);
+
+    if (distance <= ACTIVATION_DISTANCE && distance > 0) {
+      if (this.floatTween) {
+        this.floatTween.stop();
+        this.floatTween = null;
+      }
+
       const angleToPlayer = Math.atan2(player.y - this.sprite.y, player.x - this.sprite.x);
+      const speedMultiplier = (1 - distance / ACTIVATION_DISTANCE) ** 1.2;
+      const currentSpeed = 1.2 + speedMultiplier * 3.2;
 
-      // Add a time-based orbital offset
-      const orbitalOffset = Math.sin(this.scene.time.now * ORBITAL_SPEED) * 0.15; // Reduced orbital movement
-
-      // Calculate speed based on distance (faster when closer)
-      const speedMultiplier = Math.pow(1 - distance / ACTIVATION_DISTANCE, 1.2); // Gentler acceleration curve
-      const currentSpeed = BASE_SPEED + speedMultiplier * 1.2; // Reduced max speed boost
-
-      // Calculate the new position
-      const adjustedAngle = angleToPlayer + orbitalOffset;
-      const dx = Math.cos(adjustedAngle) * currentSpeed;
-      const dy = Math.sin(adjustedAngle) * currentSpeed;
-
-      // Move sprite and glow together as one unit
-      const newX = this.sprite.x + dx;
-      const newY = this.sprite.y + dy;
+      const newX = this.sprite.x + Math.cos(angleToPlayer) * currentSpeed;
+      const newY = this.sprite.y + Math.sin(angleToPlayer) * currentSpeed;
 
       this.sprite.setPosition(newX, newY);
-      this.glow.setPosition(newX, newY);
+      this.glow?.setPosition(newX, newY);
     }
 
     if (distance <= COLLECTION_DISTANCE) {
-      this.isCollected = true;
-      this.scene.gemCount--; // Decrement scene's counter instead of static
+      this.collect(player);
+    }
+  }
 
-      // Store XP value before destroying the gem
-      const xpValue = this.xpValue;
-      const gemX = this.sprite.x;
-      const gemY = this.sprite.y;
+  collect(player) {
+    if (this.isCollected) return;
+    this.isCollected = true;
 
-      // Grant XP to player first
-      player.gainXP(xpValue);
+    if (this.scene) {
+      this.scene.gemCount = Math.max(0, (this.scene.gemCount || 1) - 1);
+    }
 
-      // Add collection animation with a spiral effect
-      this.scene.tweens.add({
-        targets: [this.sprite, this.glow],
-        scale: 0,
-        alpha: 0,
-        angle: 360,
-        y: gemY - 20,
-        duration: 300,
-        ease: "Back.easeIn",
-        onComplete: () => {
-          if (this.sprite) {
-            this.sprite.destroy();
-            this.sprite = null;
-          }
-          if (this.glow) {
-            this.glow.destroy();
-            this.glow = null;
-          }
-        },
-      });
+    if (this.floatTween) {
+      this.floatTween.stop();
+      this.floatTween = null;
+    }
+    if (this.glowTween) {
+      this.glowTween.stop();
+      this.glowTween = null;
+    }
 
-      // Add floating text effect with bounce
+    const xpValue = this.xpValue;
+    const gemX = this.sprite.x;
+    const gemY = this.sprite.y;
+
+    player.gainXP(xpValue);
+
+    const targets = [this.sprite, this.glow].filter(Boolean);
+    this.scene?.tweens?.add({
+      targets,
+      scale: 0,
+      alpha: 0,
+      angle: 360,
+      y: gemY - 20,
+      duration: 240,
+      ease: "Back.easeIn",
+      onComplete: () => this.destroySprites(),
+    });
+
+    if (this.scene?.sys?.isActive()) {
       const floatingText = this.scene.add
         .text(gemX, gemY, `+${xpValue} XP`, {
           fontFamily: "VT323",
@@ -147,20 +145,46 @@ class XPGem {
           color: "#4CAF50",
         })
         .setOrigin(0.5)
-        .setDepth(1000); // Ensure text appears above other elements
+        .setDepth(150);
 
       this.scene.tweens.add({
         targets: floatingText,
-        y: gemY - 40,
+        y: gemY - 36,
         alpha: 0,
-        scale: { from: 1, to: 1.5 },
-        duration: 1000,
-        ease: "Bounce.easeOut",
+        duration: 700,
+        ease: "Power2",
         onComplete: () => {
-          floatingText.destroy();
+          if (floatingText.scene) floatingText.destroy();
         },
       });
     }
+  }
+
+  destroySprites() {
+    if (this.sprite) {
+      if (this.sprite.scene) this.sprite.destroy();
+      this.sprite = null;
+    }
+    if (this.glow) {
+      if (this.glow.scene) this.glow.destroy();
+      this.glow = null;
+    }
+  }
+
+  destroy() {
+    if (!this.isCollected && this.scene) {
+      this.scene.gemCount = Math.max(0, (this.scene.gemCount || 1) - 1);
+    }
+    this.isCollected = true;
+    if (this.floatTween) {
+      this.floatTween.stop();
+      this.floatTween = null;
+    }
+    if (this.glowTween) {
+      this.glowTween.stop();
+      this.glowTween = null;
+    }
+    this.destroySprites();
   }
 }
 

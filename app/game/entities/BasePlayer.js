@@ -1,76 +1,74 @@
+const BLEND_MODE_ADD = 1;
+
 class BasePlayer {
   constructor(scene, x, y, texture, config = {}) {
     this.scene = scene;
 
-    // Create the sprite
     this.sprite = scene.add.sprite(x, y, texture);
     this.sprite.setScale(config.scale || 1);
     this.sprite.setDepth(10);
 
-    // Setup physics body
     scene.physics.add.existing(this.sprite);
-    this.sprite.body.setCollideWorldBounds(true);
+    if (this.sprite.body) {
+      this.sprite.body.setCollideWorldBounds(true);
+    }
 
-    // Initialize movement state
     this.movementState = {
       direction: "right",
       isMoving: false,
     };
 
-    // Initialize base stats
+    const initialDamage = config.attackDamage ?? config.damage ?? 10;
+    const initialMaxHealth = config.maxHealth ?? 100;
+
     this.stats = {
-      moveSpeed: config.moveSpeed || 3,
-      maxHealth: config.maxHealth || 100,
-      currentHealth: config.maxHealth || 100,
-      damage: config.attackDamage || 10,
-      defense: config.defense || 0,
+      moveSpeed: config.moveSpeed ?? 3,
+      maxHealth: initialMaxHealth,
+      currentHealth: initialMaxHealth,
+      damage: initialDamage,
+      attackDamage: initialDamage,
+      defense: config.defense ?? 0,
     };
 
-    // Add stun state
     this.isStunned = false;
-
-    // Trail effect properties
     this.lastTrailTime = 0;
     this.lastX = x;
     this.lastY = y;
     this.trailConfig = {
-      spawnInterval: config.trailSpawnInterval || 100, // Spawn every 100ms
-      fadeSpeed: config.trailFadeSpeed || 400, // Fade out in 400ms
-      startAlpha: config.trailStartAlpha || 0.7, // Start at 70% opacity
-      tint: config.trailTint || 0xffffff, // Default white tint
+      spawnInterval: config.trailSpawnInterval || 120,
+      fadeSpeed: config.trailFadeSpeed || 350,
+      startAlpha: config.trailStartAlpha || 0.6,
+      tint: config.trailTint || 0xffffff,
     };
   }
 
-  // Add getter for physics body
   get body() {
-    return this.sprite.body;
+    return this.sprite?.body ?? null;
   }
 
-  // Add getters for position
   get x() {
-    return this.sprite.x;
+    return this.sprite ? this.sprite.x : 0;
   }
 
   get y() {
-    return this.sprite.y;
+    return this.sprite ? this.sprite.y : 0;
   }
 
-  // Add setters for position
   set x(value) {
-    this.sprite.x = value;
+    if (this.sprite) {
+      this.sprite.x = value;
+    }
   }
 
   set y(value) {
-    this.sprite.y = value;
+    if (this.sprite) {
+      this.sprite.y = value;
+    }
   }
 
   handleMovement(input) {
-    // If stunned, don't allow movement
-    if (this.isStunned) return;
+    if (this.isStunned || !input || !this.sprite || !this.sprite.active) return;
 
-    if (!input) return;
-
-    // Calculate movement based on input
     let dx = 0;
     let dy = 0;
 
@@ -79,17 +77,24 @@ class BasePlayer {
     if (input.up) dy -= 1;
     if (input.down) dy += 1;
 
-    // Normalize diagonal movement
     if (dx !== 0 && dy !== 0) {
       dx *= Math.SQRT1_2;
       dy *= Math.SQRT1_2;
     }
 
-    // Apply movement speed
-    this.sprite.x += dx * this.stats.moveSpeed;
-    this.sprite.y += dy * this.stats.moveSpeed;
+    const bounds = this.scene?.physics?.world?.bounds;
+    const nextX = this.sprite.x + dx * this.stats.moveSpeed;
+    const nextY = this.sprite.y + dy * this.stats.moveSpeed;
 
-    // Update sprite flip based on movement direction
+    if (bounds) {
+      const pad = 20;
+      this.sprite.x = Math.min(Math.max(nextX, pad), bounds.width - pad);
+      this.sprite.y = Math.min(Math.max(nextY, pad), bounds.height - pad);
+    } else {
+      this.sprite.x = nextX;
+      this.sprite.y = nextY;
+    }
+
     if (dx < 0) {
       this.sprite.setFlipX(true);
     } else if (dx > 0) {
@@ -98,107 +103,95 @@ class BasePlayer {
   }
 
   update() {
-    // Check if entity has moved
-    const hasMoved = this.lastX !== this.sprite.x || this.lastY !== this.sprite.y;
+    if (!this.sprite?.active) return;
 
+    const hasMoved = this.lastX !== this.sprite.x || this.lastY !== this.sprite.y;
     if (hasMoved) {
-      // Add trail effect if moving
-      const currentTime = Date.now();
+      const currentTime = this.scene?.time?.now ?? Date.now();
       if (currentTime - this.lastTrailTime >= this.trailConfig.spawnInterval) {
         this.createTrailEffect();
         this.lastTrailTime = currentTime;
       }
     }
 
-    // Update last position
     this.lastX = this.sprite.x;
     this.lastY = this.sprite.y;
 
-    // Update health bar position if it exists
-    if (this.healthBar) {
+    if (this.healthBar?.container) {
       this.healthBar.container.setPosition(this.sprite.x, this.sprite.y + this.healthBar.spacing);
     }
   }
 
   updateHealthBar() {
-    if (!this.healthBar) return;
+    if (!this.healthBar?.bar) return;
 
-    const healthPercent = this.stats.currentHealth / this.stats.maxHealth;
-    const width = this.healthBar.width * healthPercent;
+    const maxHealth = Math.max(1, this.stats.maxHealth);
+    const healthPercent = Math.max(0, Math.min(1, this.stats.currentHealth / maxHealth));
+    this.healthBar.bar.width = this.healthBar.width * healthPercent;
 
-    // Update the health bar width
-    this.healthBar.bar.width = width;
-
-    // Update color based on health percentage
-    let color;
+    let color = 0xff4444;
     if (healthPercent > 0.6) {
-      color = 0x00ff00; // Green
+      color = 0x00ff00;
     } else if (healthPercent > 0.3) {
-      color = 0xffff00; // Yellow
-    } else {
-      color = 0xff4444; // Red
+      color = 0xffff00;
     }
     this.healthBar.bar.setFillStyle(color);
   }
 
   createTrailEffect() {
-    // Create a copy of the sprite as a trail
-    const trail = this.scene.add.sprite(this.sprite.x, this.sprite.y, this.sprite.texture.key, this.sprite.frame.name);
+    if (!this.scene || !this.sprite?.active) return;
 
-    // Match the sprite's current state
+    const trail = this.scene.add.sprite(this.sprite.x, this.sprite.y, this.sprite.texture.key, this.sprite.frame?.name);
+
     trail.setScale(this.sprite.scaleX);
     trail.setFlipX(this.sprite.flipX);
     trail.setOrigin(this.sprite.originX, this.sprite.originY);
-    trail.setDepth(this.sprite.depth - 1); // Just behind the sprite
-    trail.setAlpha(this.trailConfig.startAlpha);
+    trail.setDepth(this.sprite.depth - 1);
+    trail.setAlpha(this.trailConfig.startAlpha * 0.6);
     trail.setTint(this.trailConfig.tint);
+    trail.setBlendMode(BLEND_MODE_ADD);
 
-    // Add a glow effect
-    const glow = this.scene.add.sprite(trail.x, trail.y, trail.texture.key, trail.frame.name);
-    glow.setScale(trail.scaleX * 1.2); // Slightly larger for glow effect
-    glow.setAlpha(this.trailConfig.startAlpha * 0.5); // Half as visible as the trail
-    glow.setDepth(trail.depth - 1); // Behind the trail
-    glow.setTint(this.trailConfig.tint);
-    glow.setBlendMode(Phaser.BlendModes.ADD); // Additive blending for glow effect
-
-    // Fade out effect for both trail and glow
     this.scene.tweens.add({
-      targets: [trail, glow],
+      targets: trail,
       alpha: 0,
       duration: this.trailConfig.fadeSpeed,
       ease: "Linear",
       onComplete: () => {
-        trail.destroy();
-        glow.destroy();
+        if (trail?.scene) {
+          trail.destroy();
+        }
       },
     });
   }
 
   takeDamage(amount) {
-    // Ensure amount is a valid number and at least 1
-    const damage = Math.max(1, Number(amount) || 0);
-
-    // Apply defense reduction
-    const damageAfterDefense = Math.max(1, damage - (this.stats.defense || 0));
-
-    // Update current health
+    const damage = Math.max(1, Number(amount) || 1);
+    const damageAfterDefense = Math.max(1, Math.round(damage - (this.stats.defense || 0)));
     this.stats.currentHealth = Math.max(0, this.stats.currentHealth - damageAfterDefense);
-
-    // Handle death
-    if (this.stats.currentHealth <= 0) {
-      this.onDeath();
-    }
-
     return damageAfterDefense;
   }
 
   heal(amount) {
-    this.stats.currentHealth = Math.min(this.stats.maxHealth, this.stats.currentHealth + amount);
+    const healAmount = Math.max(0, Number(amount) || 0);
+    this.stats.currentHealth = Math.min(this.stats.maxHealth, this.stats.currentHealth + healAmount);
   }
 
   onDeath() {
-    // Base death behavior - to be overridden by subclasses
-    this.sprite.destroy();
+    if (this.sprite) {
+      this.sprite.destroy();
+      this.sprite = null;
+    }
+  }
+
+  destroy() {
+    if (this.healthBar?.container) {
+      this.healthBar.container.destroy();
+      this.healthBar = null;
+    }
+    if (this.sprite) {
+      this.sprite.destroy();
+      this.sprite = null;
+    }
   }
 }
 

@@ -1,3 +1,4 @@
+import { distanceSquared } from "@/lib/game-logic";
 import { BaseWeapon } from "./BaseWeapon.js";
 
 export class MilkWeapon extends BaseWeapon {
@@ -7,7 +8,6 @@ export class MilkWeapon extends BaseWeapon {
     this.description = "Creates pools of damaging GooBoo wreckage on the ground.";
     this.type = "magic";
 
-    // Level-up configurations
     this.levelConfigs = {
       1: {
         damage: 10,
@@ -17,10 +17,10 @@ export class MilkWeapon extends BaseWeapon {
         speed: 0,
         scale: 0.5,
         criticalChance: 0.05,
-        splashRadius: 40,
+        splashRadius: 45,
         puddleCount: 2,
         puddleDuration: 6000,
-        slowAmount: 0.7, // Slow to 70% of original speed
+        slowAmount: 0.7,
       },
       2: {
         damage: 30,
@@ -116,80 +116,67 @@ export class MilkWeapon extends BaseWeapon {
       },
     };
 
-    // Initialize at level 1
     this.currentLevel = 1;
     this.maxLevel = 8;
     this.stats = { ...this.levelConfigs[this.currentLevel] };
-
     this.activePuddles = [];
-    this.lastAttackTime = 0;
   }
 
-  canAttack() {
-    return (
-      this.scene.time.now - this.lastAttackTime >= this.stats.cooldown &&
-      this.activePuddles.length < this.stats.puddleCount
-    );
-  }
-
-  attack() {
-    if (!this.canAttack()) return;
-
-    this.lastAttackTime = this.scene.time.now;
-    this.createMilkPuddle();
+  attack(time) {
+    this.lastFiredTime = time;
+    if (this.activePuddles.length < this.stats.puddleCount) {
+      this.createMilkPuddle();
+    }
   }
 
   createMilkPuddle() {
+    if (!this.player?.sprite || this.isDestroyed) return;
+
     while (this.activePuddles.length >= this.stats.puddleCount) {
-      const oldestPuddle = this.activePuddles[0];
-      this.removePuddle(oldestPuddle);
+      this.removePuddle(this.activePuddles[0]);
     }
 
     const angle = Math.random() * Math.PI * 2;
-    const distance = Math.random() * this.stats.range;
+    const distance = 40 + Math.random() * (this.stats.range - 40);
     const x = this.player.sprite.x + Math.cos(angle) * distance;
     const y = this.player.sprite.y + Math.sin(angle) * distance;
 
     const puddle = this.scene.add.sprite(x, y, "weapon-magic-milk");
-    this.scene.physics.add.existing(puddle, true);
-    puddle.body.setCircle(this.stats.splashRadius);
-    puddle.body.setOffset(puddle.width / 2 - this.stats.splashRadius, puddle.height / 2 - this.stats.splashRadius);
     puddle.setScale(0);
-    puddle.setAlpha(1);
+    puddle.setAlpha(0.9);
+    puddle.setDepth(3);
 
     if (this.currentLevel === this.maxLevel) {
-      // Create spinning aura layers
       const auraLayers = [];
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 2; i++) {
         const aura = this.scene.add.sprite(x, y, "weapon-magic-milk");
         aura.setScale(0);
-        aura.setAlpha(0.2 - i * 0.05);
+        aura.setAlpha(0.18 - i * 0.05);
         aura.setTint(0xffffff);
+        aura.setDepth(2);
         auraLayers.push(aura);
 
-        // Continuous rotation and scale animation
         this.scene.tweens.add({
           targets: aura,
           angle: i % 2 === 0 ? 360 : -360,
-          scaleX: this.stats.scale * (1.5 + i * 0.2),
-          scaleY: this.stats.scale * (1.5 + i * 0.2),
+          scaleX: this.stats.scale * (1.4 + i * 0.2),
+          scaleY: this.stats.scale * (1.4 + i * 0.2),
           duration: 2000 - i * 300,
           repeat: -1,
           ease: "Sine.easeInOut",
         });
       }
-
-      // Store aura references for cleanup
       puddle.auraLayers = auraLayers;
     }
 
     const puddleData = {
       sprite: puddle,
-      x: x,
-      y: y,
-      createdAt: this.scene.time.now,
-      lastDamageTime: {},
+      x,
+      y,
+      radius: this.stats.splashRadius,
+      lastDamageTime: new Map(),
       affectedEnemies: new Set(),
+      timer: null,
     };
 
     this.activePuddles.push(puddleData);
@@ -202,193 +189,149 @@ export class MilkWeapon extends BaseWeapon {
       ease: "Back.easeOut",
     });
 
-    this.scene.physics.add.overlap(
-      puddle,
-      this.scene.enemies.map((e) => e.sprite),
-      (puddleSprite, enemySprite) => {
-        const enemy = this.scene.enemies.find((e) => e.sprite === enemySprite);
-        if (enemy && !enemy.isDead) {
-          this.handleEnemyOverlap(enemy, puddleData);
-        }
-      }
-    );
-
-    this.scene.time.delayedCall(this.stats.puddleDuration, () => {
-      if (puddle.auraLayers) {
-        puddle.auraLayers.forEach((aura) => {
-          this.scene.tweens.add({
-            targets: aura,
-            alpha: 0,
-            duration: 200,
-            onComplete: () => aura.destroy(),
-          });
-        });
-      }
+    puddleData.timer = this.scene.time.delayedCall(this.stats.puddleDuration, () => {
       this.removePuddle(puddleData);
     });
   }
 
   removePuddle(puddleData) {
+    if (!puddleData) return;
+
+    puddleData.timer?.remove?.(false);
+    puddleData.timer = null;
+
+    for (const enemy of puddleData.affectedEnemies) {
+      this.removeSlowEffect(enemy);
+    }
+    puddleData.affectedEnemies.clear();
+    puddleData.lastDamageTime.clear();
+
     const index = this.activePuddles.indexOf(puddleData);
     if (index !== -1) {
-      if (puddleData.sprite.auraLayers) {
-        puddleData.sprite.auraLayers.forEach((aura) => aura.destroy());
-      }
-      puddleData.sprite.destroy();
       this.activePuddles.splice(index, 1);
     }
-  }
 
-  handleEnemyOverlap(enemy, puddle) {
-    if (!enemy || !enemy.sprite || !enemy.sprite.active || enemy.isDead) {
-      this.removeSlowEffect(enemy);
-      puddle.affectedEnemies.delete(enemy.id);
-      return;
+    if (puddleData.sprite?.auraLayers) {
+      puddleData.sprite.auraLayers.forEach((aura) => {
+        if (aura?.scene) aura.destroy();
+      });
+      puddleData.sprite.auraLayers = null;
     }
-
-    // Apply slow effect if not already affected
-    if (!puddle.affectedEnemies.has(enemy.id)) {
-      this.applySlowEffect(enemy);
-      puddle.affectedEnemies.add(enemy.id);
-    }
-
-    // Initial damage on overlap
-    const currentTime = this.scene.time.now;
-    if (!puddle.lastDamageTime[enemy.id] || currentTime - puddle.lastDamageTime[enemy.id] >= 500) {
-      const isCritical = Math.random() < this.stats.criticalChance;
-      const damage = isCritical ? this.stats.damage * 1.5 : this.stats.damage;
-
-      enemy.takeDamage(damage);
-      puddle.lastDamageTime[enemy.id] = currentTime;
-      this.showDamageText(enemy.sprite.x, enemy.sprite.y, damage, isCritical);
+    if (puddleData.sprite?.scene) {
+      puddleData.sprite.destroy();
     }
   }
 
   removeSlowEffect(enemy) {
     if (!enemy) return;
-
-    if (enemy.originalMoveSpeed) {
+    if (enemy.originalMoveSpeed !== undefined) {
       enemy.moveSpeed = enemy.originalMoveSpeed;
       delete enemy.originalMoveSpeed;
     }
   }
 
   applySlowEffect(enemy) {
-    if (!enemy.originalMoveSpeed) {
+    if (enemy.originalMoveSpeed === undefined) {
       enemy.originalMoveSpeed = enemy.moveSpeed;
     }
     enemy.moveSpeed = enemy.originalMoveSpeed * this.stats.slowAmount;
   }
 
   showDamageText(x, y, damage, isCritical) {
+    if (!this.scene?.sys?.isActive()) return;
     const text = this.scene.add
-      .text(x, y - 20, isCritical ? `CRIT! ${Math.floor(damage)}` : Math.floor(damage).toString(), {
+      .text(x, y - 20, isCritical ? `CRIT! ${Math.floor(damage)}` : String(Math.floor(damage)), {
         fontSize: isCritical ? "20px" : "16px",
         fontFamily: "VT323",
-        fill: isCritical ? "#ffffff" : "#ffffff",
+        fill: isCritical ? "#ffd700" : "#ffffff",
         stroke: "#000000",
         strokeThickness: 3,
       })
-      .setOrigin(0.5);
+      .setOrigin(0.5)
+      .setDepth(120);
 
     this.scene.tweens.add({
       targets: text,
-      y: text.y - 30,
+      y: text.y - 26,
       alpha: 0,
-      duration: 800,
-      ease: "Cubic.Out",
-      onComplete: () => text.destroy(),
+      duration: 650,
+      ease: "Cubic.easeOut",
+      onComplete: () => {
+        if (text.scene) text.destroy();
+      },
     });
   }
 
   update(time, delta) {
-    super.update(time, delta);
+    if (!super.update(time, delta)) return;
+    if (this.activePuddles.length === 0) return;
 
-    // Check all active puddles and their affected enemies
-    this.activePuddles.forEach((puddle) => {
-      puddle.affectedEnemies.forEach((enemyId) => {
-        const enemy = this.scene.enemies.find((e) => e.id === enemyId);
+    const enemies = this.scene.enemies || [];
 
-        // Remove dead enemies from tracking
-        if (!enemy || enemy.isDead) {
-          puddle.affectedEnemies.delete(enemyId);
-          return;
-        }
+    // Distance-based overlap check against live enemies (no leaked static Phaser colliders!)
+    for (let p = 0; p < this.activePuddles.length; p++) {
+      const puddle = this.activePuddles[p];
+      if (!puddle?.sprite?.scene) continue;
 
-        // Check if enemy is still in range
-        const distance = Phaser.Math.Distance.Between(enemy.sprite.x, enemy.sprite.y, puddle.sprite.x, puddle.sprite.y);
+      const radiusSq = puddle.radius * puddle.radius;
+      const inPuddleNow = new Set();
 
-        if (distance > this.stats.splashRadius) {
-          this.removeSlowEffect(enemy);
-          puddle.affectedEnemies.delete(enemyId);
-        } else {
-          // Update slow effect position
-          // Apply continuous damage
-          const currentTime = time;
-          if (!puddle.lastDamageTime[enemyId] || currentTime - puddle.lastDamageTime[enemyId] >= 500) {
+      for (let i = 0; i < enemies.length; i++) {
+        const enemy = enemies[i];
+        if (!enemy || enemy.isDead || !enemy.active || !enemy.sprite?.active) continue;
+
+        const distSq = distanceSquared(enemy.sprite.x, enemy.sprite.y, puddle.x, puddle.y);
+        if (distSq <= radiusSq) {
+          inPuddleNow.add(enemy);
+          if (!puddle.affectedEnemies.has(enemy)) {
+            this.applySlowEffect(enemy);
+            puddle.affectedEnemies.add(enemy);
+          }
+
+          const lastTick = puddle.lastDamageTime.get(enemy.id) || 0;
+          if (time - lastTick >= 500) {
             const isCritical = Math.random() < this.stats.criticalChance;
             const damage = isCritical ? this.stats.damage * 1.5 : this.stats.damage;
+            const hitX = enemy.sprite.x;
+            const hitY = enemy.sprite.y;
 
             enemy.takeDamage(damage);
-            puddle.lastDamageTime[enemyId] = currentTime;
-            this.showDamageText(enemy.sprite.x, enemy.sprite.y, damage, isCritical);
+            puddle.lastDamageTime.set(enemy.id, time);
+            this.showDamageText(hitX, hitY, damage, isCritical);
           }
         }
-      });
-    });
+      }
+
+      for (const prevEnemy of puddle.affectedEnemies) {
+        if (!inPuddleNow.has(prevEnemy) || prevEnemy.isDead || !prevEnemy.active) {
+          this.removeSlowEffect(prevEnemy);
+          puddle.affectedEnemies.delete(prevEnemy);
+        }
+      }
+    }
   }
 
   levelUp() {
-    if (this.currentLevel >= this.maxLevel) {
-      console.log("GooBoo already at max level!");
-      return false;
-    }
+    if (this.currentLevel >= this.maxLevel) return false;
 
     this.currentLevel++;
-    const newStats = this.levelConfigs[this.currentLevel];
+    this.stats = { ...this.stats, ...this.levelConfigs[this.currentLevel] };
 
-    // Update stats
-    this.stats = {
-      ...this.stats,
-      ...newStats,
-    };
-
-    console.log(`GooBoo leveled up to ${this.currentLevel}! New stats:`, this.stats);
-
-    // Create level up effect around existing puddles
     this.activePuddles.forEach((puddleData) => {
-      const burst = this.scene.add.sprite(puddleData.sprite.x, puddleData.sprite.y, "weapon-magic-milk");
-      burst.setScale(0.2);
-      burst.setAlpha(0.7);
-      burst.setTint(0x00ffff);
-
-      this.scene.tweens.add({
-        targets: burst,
-        scaleX: 2,
-        scaleY: 2,
-        alpha: 0,
-        duration: 500,
-        ease: "Quad.easeOut",
-        onComplete: () => burst.destroy(),
-      });
-
-      // Scale animation on puddle
-      this.scene.tweens.add({
-        targets: puddleData.sprite,
-        scaleX: this.stats.scale * 1.5,
-        scaleY: this.stats.scale * 1.5,
-        duration: 200,
-        yoyo: true,
-        ease: "Quad.easeOut",
-        onComplete: () => {
-          if (puddleData.sprite && puddleData.sprite.active) {
-            puddleData.sprite.setScale(this.stats.scale);
-          }
-        },
-      });
+      puddleData.radius = this.stats.splashRadius;
+      if (puddleData.sprite?.scene) {
+        puddleData.sprite.setScale(this.stats.scale);
+      }
     });
 
     return true;
+  }
+
+  destroy() {
+    while (this.activePuddles.length > 0) {
+      this.removePuddle(this.activePuddles[0]);
+    }
+    super.destroy();
   }
 }
 
