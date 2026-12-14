@@ -7,11 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "generate": "drizzle-kit generate:sqlite",
-    "migrate": "drizzle-kit push:sqlite"
+    "test": "node --test tests/*.test.mjs",
+    "check": "biome check .",
+    "generate": "drizzle-kit generate",
+    "migrate": "drizzle-kit push"
   },
   "dependencies": {
-    "@alch/alchemy-web3": "^1.4.7",
     "@libsql/client": "^0.14.0",
     "@phosphor-icons/react": "^2.1.7",
     "@privy-io/react-auth": "^1.97.0",
@@ -21,17 +22,11 @@
     "@radix-ui/react-slot": "^1.1.0",
     "@radix-ui/react-toast": "^1.2.2",
     "@radix-ui/react-tooltip": "^1.1.5",
-    "@solana/web3.js": "^1.95.8",
     "@tanstack/react-query": "^5.62.7",
-    "@vercel/analytics": "^1.4.1",
-    "axios": "^1.7.9",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.37.0",
-    "framer-motion": "^11.13.3",
-    "lucide-react": "^0.468.0",
-    "next": "15.0.7",
-    "next-plausible": "^3.12.4",
+    "next": "15.5.29",
     "phaser": "^3.87.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
@@ -43,7 +38,7 @@
     "dotenv": "^16.4.7",
     "drizzle-kit": "^0.29.1",
     "eslint": "^8",
-    "eslint-config-next": "15.0.3",
+    "eslint-config-next": "15.5.29",
     "postcss": "^8",
     "tailwindcss": "^3.4.1"
   }

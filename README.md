@@ -1,61 +1,37 @@
 # ShapeCraft Survivors
 
-A 2D top/down shooter survival game inspired by "Vampire Survivors" where players unleash chaos in a relentless bullet firestorm to fend off endless waves of enemies. Use NFT(s) found across various collections/worlds on [Shape L2](https://shape.network/) as in game playable assets/unlockables.
+A 2D top-down survival arena game built with **Next.js 15**, **React 18**, **Phaser 3**, **Drizzle ORM + Turso**, and **Privy** on **Shape L2**.
 
-Current In Game Boost:
+## Features
 
-- [Shapecraft Key](https://highlight.xyz/mint/shape:0x05aA491820662b131d285757E5DA4b74BD0F0e5F:31b18ae4b8b0b0be466ec33560d51935)
-- [Awaken Eye](https://highlight.xyz/mint/shape:0xF3851e1b7824BD920350E6Fe9B890bb76d01C9f7)
-- [Shapecraft Survivors Genesis](https://highlight.xyz/mint/shape:0xb96f9C2345395Aa7b1A3f3984e398436457e5561)
+- **Real-Time Phaser 3 Survival Engine**: Wave-based enemy progression (Basic, Advanced, Epic, Shooter), pooled entities and projectiles, 9 upgradable weapons, XP gem progression, and pause/upgrade scenes.
+- **On-Chain Shape L2 Weapon Boosts**: Authenticated server-side Alchemy lookups unlock special weapons for ShapeCraft Key, Awakened, and ShapeCraft Survivors Genesis holders.
+- **Hardened Auth & Leaderboard**: Server-verified Privy JWTs, HMAC-signed game run sessions with single-use replay protection, plausibility checks, rate limiting, and privacy-preserving masked leaderboard outputs.
+- **Zero Third-Party Trackers**: Bundled local Phaser 3 runtime (no external CDN scripts), strict HTTP security headers, and a built-in `/privacy` policy page.
 
-ACCESS TOKENS:
+## Local Development
 
-```
-SHAPE_CRAFT_KEY_CONTRACT = "0x05aA491820662b131d285757E5DA4b74BD0F0e5F";
-AWAKEN_EYE_CONTRACT = "0xF3851e1b7824BD920350E6Fe9B890bb76d01C9f7";
-SHAPECRAFT_SURVIVORS_GENESIS_CONTRACT = "0xb96f9C2345395Aa7b1A3f3984e398436457e5561";
-```
+1. Copy `.env.example` to `.env` and fill in your Privy, Turso, and Alchemy credentials:
+   ```bash
+   cp .env.example .env
+   ```
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+3. Push database schema (if using a fresh Turso database):
+   ```bash
+   npm run migrate
+   ```
+4. Start the dev server:
+   ```bash
+   npm run dev
+   ```
 
-URL: https://shapecraft-survivors.vercel.app
-
-Tech Stack:
-
-- Javascript
-- React
-- NextJs
-- Phaser game engine
-- Turso / SQLite
-- Drizzle ORM
-- Web3:
-  - Privy Auth + Embedded Wallet
-  - Alchemy SDK NFT(s)
-
-## Getting Started
-
-First, run the development server:
+## Verification
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
-
-Update the .env file with API keys
-
-```bash
-#DATABASE
-TURSO_CONNECTION_URL=
-TURSO_AUTH_TOKEN=
-#AUTH
-NEXT_PUBLIC_PRIVY_APP_ID=
-PRIVY_APP_SECRET=
-#ETH
-ALCHEMY_API_KEY=
-#NEXT
-NEXT_PUBLIC_APP_URL=
-NEXT_PUBLIC_DOMAIN=
+npm test       # Unit tests (validation, auth/session signing, game math)
+npm run lint   # Next.js ESLint checks
+npm run build  # Production build verification
 ```
