@@ -46,6 +46,23 @@ describe("Bearer token extraction & Privy identity resolution", () => {
     assert.equal(id2.username, null);
     assert.equal(id2.profileImage, null);
     assert.equal(id2.accountKey, "0x1111111111111111111111111111111111111111");
+
+    const restApiUser = {
+      id: "did:privy:rest1",
+      linked_accounts: [
+        { type: "wallet", address: "0x2222222222222222222222222222222222222222" },
+        {
+          type: "twitter_oauth",
+          username: "ShapeKnight",
+          profile_picture_url: "https://pbs.twimg.com/profile_images/42/knight.png",
+        },
+      ],
+    };
+    const id3 = resolvePrivyIdentity(restApiUser);
+    assert.equal(id3.walletAddress, "0x2222222222222222222222222222222222222222");
+    assert.equal(id3.username, "ShapeKnight");
+    assert.equal(id3.profileImage, "https://pbs.twimg.com/profile_images/42/knight.png");
+    assert.equal(id3.accountKey, "ShapeKnight");
   });
 });
 

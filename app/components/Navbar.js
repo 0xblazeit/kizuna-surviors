@@ -40,7 +40,7 @@ export default function Navbar() {
   });
 
   const { login } = useLogin({
-    onComplete: async (_loggedInUser, isNewUser) => {
+    onComplete: async ({ isNewUser }) => {
       try {
         const accessToken = await getAccessToken();
         if (accessToken) {
@@ -80,7 +80,10 @@ export default function Navbar() {
 
   const hasEmbeddedWallet = useMemo(() => {
     return Boolean(
-      user?.linkedAccounts?.some((account) => account.type === "wallet" && account.walletClient === "privy"),
+      user?.linkedAccounts?.some(
+        (account) =>
+          account.type === "wallet" && (account.walletClientType === "privy" || account.walletClient === "privy"),
+      ),
     );
   }, [user?.linkedAccounts]);
 

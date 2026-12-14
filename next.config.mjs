@@ -32,7 +32,7 @@ const SECURITY_HEADERS = [
 const nextConfig = {
   poweredByHeader: false,
   experimental: {
-    optimizePackageImports: ["@privy-io/react-auth", "@phosphor-icons/react"],
+    optimizePackageImports: ["@phosphor-icons/react"],
   },
   images: {
     remotePatterns: [

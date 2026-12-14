@@ -37,7 +37,9 @@ export function Providers({ children }) {
           logo: logoUrl,
         },
         embeddedWallets: {
-          createOnLogin: "users-without-wallets",
+          ethereum: {
+            createOnLogin: "users-without-wallets",
+          },
         },
       }}
     >
