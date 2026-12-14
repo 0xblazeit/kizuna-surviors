@@ -8,7 +8,7 @@ export function useEthPrice() {
       if (!response.ok) throw new Error("Failed to fetch ETH price");
       return response.json();
     },
-    refetchOnWindowFocus: true,
+    staleTime: 60_000,
     refetchInterval: 1000 * 60 * 10,
   });
 }

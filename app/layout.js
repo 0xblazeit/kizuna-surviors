@@ -1,11 +1,11 @@
 import localFont from "next/font/local";
 import "./globals.css";
-import { Providers } from "@/providers";
 import { Toaster } from "@/components/ui/toaster";
-import Navbar from "./components/Navbar";
+import { Providers } from "@/providers";
 import AnimateBackground from "./components/AnimateBackground";
 import Footer from "./components/Footer";
-import { Analytics } from "@vercel/analytics/react";
+import Navbar from "./components/Navbar";
+
 const vt323 = localFont({
   src: "./fonts/VT323-Regular.ttf",
   variable: "--font-vt323",
@@ -13,23 +13,18 @@ const vt323 = localFont({
 });
 
 export const metadata = {
-  title: "Shapecraft Survivors",
-  description: "A survival game",
+  title: "ShapeCraft Survivors",
+  description: "2D top-down survival shooter with on-chain Shape L2 weapon boosts and global leaderboard.",
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
-      <head>
-        <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
-      </head>
-      <body className={`${vt323.variable} antialiased`}>
+    <html lang="en" className="dark">
+      <body className={`${vt323.variable} antialiased min-h-screen bg-black text-white`}>
         <Providers>
-          {" "}
           <AnimateBackground />
           <Navbar />
-          {children}
-          <Analytics />
+          <div className="pb-16">{children}</div>
           <Toaster />
           <Footer />
         </Providers>

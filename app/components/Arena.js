@@ -1,122 +1,143 @@
 "use client";
 
+import { Check, Copy, Info } from "@phosphor-icons/react";
 import { usePrivy } from "@privy-io/react-auth";
-import React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Copy, Check, Info } from "@phosphor-icons/react";
-import { NftView } from "./NftView";
 import dynamic from "next/dynamic";
-import Leaderboard from "./Leaderboard";
-import { AccessDenied } from "./AccessDenied";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import Image from "next/image";
+import React from "react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { maskWalletAddress } from "@/lib/validation";
+import { AccessDenied } from "./AccessDenied";
+import Leaderboard from "./Leaderboard";
+import { NftView } from "./NftView";
 
-async function fetchWalletBalance(walletAddress) {
-  if (!walletAddress) return null;
-  const response = await fetch(`/api/eth-balance?wallet=${walletAddress}`);
+async function fetchWalletBalance(getAccessToken) {
+  const token = await getAccessToken();
+  if (!token) return null;
+
+  const response = await fetch("/api/eth-balance", {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
   if (!response.ok) {
-    console.log("Network response was not ok");
+    throw new Error("Failed to fetch wallet balance");
   }
   const data = await response.json();
   return data.balance;
 }
 
-// Dynamically import the game component to avoid SSR issues
 const Game = dynamic(() => import("./Game"), {
   ssr: false,
   loading: () => (
-    <div className="flex justify-center items-center w-screen h-screen bg-gray-900">
-      <div className="w-[800px] h-[600px] bg-black border border-white flex items-center justify-center">
-        <p className="text-2xl text-white">loading game...</p>
-      </div>
+    <div className="flex w-full max-w-[800px] aspect-[4/3] items-center justify-center rounded-xl border border-white/15 bg-black/75">
+      <p className="text-2xl text-white animate-pulse">Loading game...</p>
     </div>
   ),
 });
 
 export function Arena() {
-  const { user, authenticated, ready } = usePrivy();
+  const { user, authenticated, ready, getAccessToken } = usePrivy();
   const [hasCopied, setHasCopied] = React.useState(false);
+
+  const walletAddress = user?.wallet?.address || null;
+  const maskedWallet = maskWalletAddress(walletAddress);
 
   const {
     data: balance,
     isLoading: isBalanceLoading,
     isError: isBalanceError,
   } = useQuery({
-    queryKey: ["walletBalance", user?.wallet?.address],
-    queryFn: () => fetchWalletBalance(user?.wallet?.address),
-    enabled: !!user?.wallet?.address,
-    refetchInterval: 60000 * 20,
-    refetchOnWindowFocus: true,
+    queryKey: ["walletBalance", walletAddress],
+    queryFn: () => fetchWalletBalance(getAccessToken),
+    enabled: Boolean(ready && authenticated && walletAddress),
+    staleTime: 60_000,
+    refetchInterval: 60_000 * 10,
   });
 
   const copyToClipboard = async (text) => {
-    await navigator.clipboard.writeText(text);
-    setHasCopied(true);
-    setTimeout(() => setHasCopied(false), 2000); // Reset after 2 seconds
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setHasCopied(true);
+      setTimeout(() => setHasCopied(false), 2000);
+    } catch {
+      // Clipboard API unavailable in restricted contexts
+    }
   };
 
   return (
-    <div className="p-3 bg-transparent rounded-lg w-full max-w-[800px] mx-auto">
-      <div className="grid grid-cols-2 gap-3 mb-3">
-        {/* COL 1 */}
-        <div className="flex flex-col p-4 w-full text-white rounded-xl backdrop-blur-xs bg-black/55 aspect-square max-h-[calc(50vh-5rem)] overflow-y-scroll">
+    <div className="mx-auto w-full max-w-[840px] rounded-lg bg-transparent p-3">
+      <div className="mb-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        {/* Player Profile & NFTs */}
+        <section
+          aria-label="Player account"
+          className="flex max-h-[380px] w-full flex-col overflow-y-auto rounded-xl border border-white/10 bg-black/60 p-4 text-white backdrop-blur-xs"
+        >
           {!ready ? (
-            <p>Loading...</p>
+            <p className="text-lg text-white/75">Loading...</p>
           ) : !authenticated ? (
-            <div className="flex flex-col gap-2 justify-center items-center w-full h-full">
+            <div className="flex h-full min-h-[220px] w-full flex-col items-center justify-center gap-2">
               <Image
                 src="/ss-logo.svg"
-                alt="SS Logo"
-                width={150}
-                height={150}
+                alt="ShapeCraft Survivors logo"
+                width={120}
+                height={120}
                 className="opacity-80 transition-opacity hover:opacity-100"
               />
-              <p className="text-md text-white/80">Please connect your wallet</p>
+              <p className="text-lg text-white/80">Please connect your wallet to enter the arena.</p>
             </div>
           ) : (
             <>
-              <h3 className="mb-2 text-lg md:text-3xl">Welcome, {user?.twitter?.username || "Player"}</h3>
-              <div className="space-y-1 text-sm md:text-2xl">
-                <p className="flex gap-1 items-center text-white/50">
-                  Wallet:{" "}
-                  {user?.wallet?.address ? (
-                    <span className="flex gap-2 items-center text-white">
+              <h1 className="mb-2 text-2xl font-bold md:text-3xl">
+                Welcome, {user?.twitter?.username || maskedWallet || "Player"}
+              </h1>
+              <div className="space-y-1.5 text-lg md:text-xl">
+                <div className="flex flex-wrap items-center gap-1.5 text-white/60">
+                  <span>Wallet:</span>
+                  {walletAddress ? (
+                    <span className="flex items-center gap-2 text-white">
                       <a
-                        href={`https://shapescan.xyz/address/${user?.wallet?.address}`}
+                        href={`https://shapescan.xyz/address/${walletAddress}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="cursor-pointer hover:underline"
+                        className="hover:underline"
                       >
-                        0x{user?.wallet?.address.slice(2, 6)}...
-                        {user?.wallet?.address.slice(-4)}
+                        {maskedWallet}
                       </a>
                       <button
-                        onClick={() => copyToClipboard(user?.wallet?.address)}
-                        className="transition-opacity hover:opacity-70"
+                        type="button"
+                        aria-label={hasCopied ? "Wallet address copied" : "Copy wallet address"}
+                        onClick={() => copyToClipboard(walletAddress)}
+                        className="rounded p-0.5 transition-opacity hover:opacity-75 focus-visible:ring-2 focus-visible:ring-[#f39c12]"
                       >
                         {hasCopied ? (
-                          <Check className="text-green-400" size={16} weight="bold" />
+                          <Check className="text-green-400" size={16} weight="bold" aria-hidden="true" />
                         ) : (
-                          <Copy size={16} weight="bold" />
+                          <Copy size={16} weight="bold" aria-hidden="true" />
                         )}
                       </button>
                       <TooltipProvider>
                         <Tooltip delayDuration={200}>
-                          <TooltipTrigger>
-                            <Info size={16} weight="bold" className="text-white/70 hover:text-white" />
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label="Embedded wallet security info"
+                              className="rounded p-0.5 text-white/70 hover:text-white focus-visible:ring-2 focus-visible:ring-[#f39c12]"
+                            >
+                              <Info size={16} weight="bold" aria-hidden="true" />
+                            </button>
                           </TooltipTrigger>
                           <TooltipContent
-                            className="max-w-xs text-xl rounded-xl border-white backdrop-blur-md"
+                            className="max-w-xs rounded-xl border-white/25 bg-black/90 text-base text-white backdrop-blur-md"
                             sideOffset={5}
                             side="bottom"
                           >
-                            <p className="">* Your embedded wallet is created and protected by Privy. </p>
-                            <p className="">
-                              * Export your embedded wallet to use in any external wallet (metamask, rabby, etc) through
-                              profile icon.
-                            </p>
-                            <p className="">
-                              * See more about{" "}
+                            <p>• Your embedded wallet is created and protected by Privy.</p>
+                            <p>• Export your embedded wallet anytime from the profile menu.</p>
+                            <p>
+                              • Learn more about{" "}
                               <a
                                 className="underline"
                                 href="https://privy.io/blog/shamir-secret-sharing-deep-dive"
@@ -132,38 +153,42 @@ export function Arena() {
                       </TooltipProvider>
                     </span>
                   ) : (
-                    "No wallet connected"
+                    <span>No wallet connected</span>
                   )}
-                </p>
-                <p className="text-white/50">
+                </div>
+                <p className="text-white/60">
                   Chain: <span className="text-white">Shape L2</span>
                 </p>
-                <div className="text-sm md:text-2xl">
-                  <span className="text-white/50">Balance: </span>
+                <div>
+                  <span className="text-white/60">Balance: </span>
                   {isBalanceLoading ? (
                     <span className="text-white/70">loading...</span>
                   ) : isBalanceError ? (
-                    <span className="text-red-400">Error</span>
+                    <span className="text-amber-400">Unavailable</span>
                   ) : (
                     <span className="text-white">
-                      {balance}
-                      <small className="ml-1 text-white/50">ETH</small>
+                      {balance ?? "0.0000"}
+                      <small className="ml-1 text-white/60">ETH</small>
                     </span>
                   )}
                 </div>
-                <NftView walletAddress={user?.wallet?.address} />
+                <NftView enabled={Boolean(ready && authenticated && walletAddress)} walletKey={walletAddress} />
               </div>
             </>
           )}
-        </div>
+        </section>
 
-        {/* COL 2 */}
-        <div className="flex overflow-auto flex-col p-4 w-full h-full text-white rounded-xl backdrop-blur-xs bg-black/55 aspect-square max-h-[calc(50vh-5rem)] overflow-y-scroll">
+        {/* Leaderboard */}
+        <section
+          aria-label="Leaderboard"
+          className="flex max-h-[380px] w-full flex-col overflow-y-auto rounded-xl border border-white/10 bg-black/60 p-4 text-white backdrop-blur-xs"
+        >
           <Leaderboard />
-        </div>
+        </section>
       </div>
-      <div className="flex flex-col gap-4 items-center w-full">
-        <div className="flex justify-center w-full">{ready && authenticated ? <Game /> : <AccessDenied />}</div>
+
+      <div className="flex w-full flex-col items-center gap-4">
+        <div className="flex w-full justify-center">{ready && authenticated ? <Game /> : <AccessDenied />}</div>
       </div>
     </div>
   );

@@ -1,8 +1,7 @@
-import { Metadata } from "next";
 import { Arena } from "../components/Arena";
 
 export const metadata = {
-  title: "Shapecraft Survivors Arena",
+  title: "ShapeCraft Survivors Arena",
   description: "Prepare for Battle",
 };
 

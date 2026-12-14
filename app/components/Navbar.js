@@ -1,31 +1,31 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { ShieldWarning, SignOut, Wallet } from "@phosphor-icons/react";
+import { useLogin, useLogout, usePrivy } from "@privy-io/react-auth";
+import { useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
-import { useLogin, usePrivy, useLogout } from "@privy-io/react-auth";
-import { Wallet, SignOut, ShieldWarning } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
-import { useToast } from "@/hooks/use-toast";
-import { generateAvatar } from "@/utils/utils";
+import { useMemo, useState } from "react";
 import { insertNewLogin } from "@/actions/InsertNewLogin";
 import { updateExistingLogin } from "@/actions/UpdateLogin";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useToast } from "@/hooks/use-toast";
+import { generateAvatar } from "@/lib/utils";
+import { maskWalletAddress, sanitizeAvatarUrl } from "@/lib/validation";
 
 export default function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const { ready, authenticated, user, exportWallet } = usePrivy();
+  const { ready, authenticated, user, exportWallet, getAccessToken } = usePrivy();
   const disableLogin = !ready || authenticated;
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -33,125 +33,129 @@ export default function Navbar() {
 
   const { logout } = useLogout({
     onSuccess: async () => {
-      console.log("logout..");
-      // router.push("/");
+      queryClient.removeQueries({ queryKey: ["walletBalance"] });
+      queryClient.removeQueries({ queryKey: ["nfts"] });
+      queryClient.removeQueries({ queryKey: ["accessVerification"] });
     },
   });
 
   const { login } = useLogin({
-    onComplete: async (user, isNewUser, wasAlreadyAuthenticated) => {
-      if (isNewUser) {
-        if (user.twitter && user.twitter.profilePictureUrl && user.twitter.username) {
-          await insertNewLogin(user.twitter.username, user.twitter.profilePictureUrl, user.wallet.address);
-          queryClient.invalidateQueries({ queryKey: ["memberCount"] });
+    onComplete: async (_loggedInUser, isNewUser) => {
+      try {
+        const accessToken = await getAccessToken();
+        if (accessToken) {
+          if (isNewUser) {
+            await insertNewLogin(accessToken);
+            queryClient.invalidateQueries({ queryKey: ["memberCount"] });
+          } else {
+            await updateExistingLogin(accessToken);
+          }
         }
-        toast({
-          title: "Welcome to ShapeCraft Survivors!",
-          description: "Your battle awaits!",
-        });
-      } else {
-        if (user.twitter && user.twitter?.profilePictureUrl && user.twitter?.username && user.wallet?.address) {
-          await updateExistingLogin(user.twitter.username, user.twitter.profilePictureUrl, user.wallet.address);
-        }
-        toast({
-          title: "Welcome back warrior!",
-          description: "Ready for another battle?",
-        });
+      } catch {
+        // Non-fatal: login still succeeds even if profile sync retries later
       }
+
+      toast({
+        title: isNewUser ? "Welcome to ShapeCraft Survivors!" : "Welcome back warrior!",
+        description: isNewUser ? "Your battle awaits!" : "Ready for another battle?",
+      });
 
       router.push("/arena");
     },
-    onError: (error) => {
-      console.log("login error..", error);
+    onError: () => {
       toast({
         title: "Login Error",
         variant: "destructive",
-        description: ":(",
+        description: "Unable to complete sign-in. Please try again.",
       });
     },
   });
 
-  // Generate avatar image based on user's address
   const avatarImage = useMemo(() => {
-    if (user?.twitter) {
-      return user?.twitter?.profilePictureUrl;
-    } else {
-      if (user?.wallet) return generateAvatar(user?.wallet?.address || "");
-    }
+    const safeTwitterAvatar = sanitizeAvatarUrl(user?.twitter?.profilePictureUrl);
+    if (safeTwitterAvatar) return safeTwitterAvatar;
+    if (user?.wallet?.address) return generateAvatar(user.wallet.address);
+    return undefined;
   }, [user?.wallet?.address, user?.twitter?.profilePictureUrl]);
 
-  // Add check for embedded wallet
   const hasEmbeddedWallet = useMemo(() => {
-    return user?.linkedAccounts?.some((account) => account.type === "wallet" && account.walletClient === "privy");
+    return Boolean(
+      user?.linkedAccounts?.some((account) => account.type === "wallet" && account.walletClient === "privy"),
+    );
   }, [user?.linkedAccounts]);
+
+  const maskedWallet = maskWalletAddress(user?.wallet?.address);
 
   return (
     <>
-      <nav className="fixed top-0 z-50 w-full">
-        <div className="absolute inset-0 bg-gradient-to-b from-black to-transparent pointer-events-none via-black/50"></div>
-        <div className="container flex relative justify-between items-center px-4 py-4 mx-auto font-vt323">
+      <nav aria-label="Primary navigation" className="fixed top-0 z-50 w-full">
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black via-black/60 to-transparent" />
+        <div className="container relative mx-auto flex items-center justify-between px-4 py-4 font-vt323">
           <div className="flex items-center space-x-2">
-            <Link href="/" className="flex items-center space-x-2">
-              <div className="relative size-14 md:size-18">
-                <Image src="/ss-logo.svg" alt="shapecraft" fill className="object-contain w-full h-full" priority />
+            <Link
+              href="/"
+              className="flex items-center space-x-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f39c12] rounded-lg"
+            >
+              <div className="relative size-12 md:size-16">
+                <Image src="/ss-logo.svg" alt="ShapeCraft Survivors logo" fill className="object-contain" priority />
               </div>
-              <h1 className="text-3xl font-bold text-white md:text-4xl">Shapecraft Survivors</h1>
+              <span className="text-2xl font-bold text-white md:text-4xl">ShapeCraft Survivors</span>
             </Link>
           </div>
           <div className="flex items-center space-x-4">
             {ready && authenticated ? (
               <DropdownMenu onOpenChange={setIsMenuOpen}>
                 <DropdownMenuTrigger asChild>
-                  <Avatar className="size-8 md:size-12 cursor-pointer ring-2 ring-[#F5A190] transition-all hover:ring-[#f39c12]">
-                    <AvatarImage src={avatarImage} alt="" />
-                    <AvatarFallback>{user?.wallet?.address ? user.wallet.address.slice(0, 4) : "gm"}</AvatarFallback>
-                  </Avatar>
+                  <button
+                    type="button"
+                    aria-label="Account menu"
+                    className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f39c12]"
+                  >
+                    <Avatar className="size-9 md:size-12 cursor-pointer ring-2 ring-[#F5A190] transition-all hover:ring-[#f39c12]">
+                      <AvatarImage src={avatarImage} alt="" />
+                      <AvatarFallback>{maskedWallet ? maskedWallet.slice(0, 4) : "SC"}</AvatarFallback>
+                    </Avatar>
+                  </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56 z-[60]">
-                  {user?.twitter && <DropdownMenuLabel>{`@${user?.twitter?.username}`}</DropdownMenuLabel>}
+                  {user?.twitter?.username && <DropdownMenuLabel>{`@${user.twitter.username}`}</DropdownMenuLabel>}
+                  {maskedWallet && (
+                    <DropdownMenuLabel className="flex items-center font-normal text-white/75">
+                      <Wallet className="mr-2 h-4 w-4" aria-hidden="true" />
+                      <span>{maskedWallet}</span>
+                    </DropdownMenuLabel>
+                  )}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem>
-                    <Wallet className="mr-2 w-4 h-4" />
-                    <span>
-                      {user?.wallet?.address
-                        ? `${user.wallet.address.slice(0, 6)}...${user.wallet.address.slice(-4)}`
-                        : ""}
-                    </span>
-                  </DropdownMenuItem>
                   {hasEmbeddedWallet && (
                     <DropdownMenuItem onClick={exportWallet} className="cursor-pointer">
-                      <ShieldWarning className="mr-2 w-4 h-4" />
+                      <ShieldWarning className="mr-2 h-4 w-4" aria-hidden="true" />
                       <span>Export Private Key</span>
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem onClick={logout} className="cursor-pointer">
-                    <SignOut className="mr-2 w-4 h-4" />
+                    <SignOut className="mr-2 h-4 w-4" aria-hidden="true" />
                     <span>Log out</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : (
               <Button
+                type="button"
                 disabled={disableLogin}
                 onClick={login}
-                className="ml-auto text-white bg-transparent rounded-xl transition-all duration-300 ease-in-out cursor-pointer gradient-button"
+                className="ml-auto cursor-pointer rounded-xl border border-white/20 bg-black/40 text-white transition-all duration-200 hover:bg-white/10"
               >
-                <Wallet color="#f39c12" weight="duotone" /> Connect
+                <Wallet color="#f39c12" weight="duotone" aria-hidden="true" /> Connect
               </Button>
             )}
           </div>
         </div>
-        <AnimatePresence>
-          {isMenuOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="fixed inset-0 z-40 backdrop-blur-sm bg-white/50 dark:bg-gray-800/50"
-            />
-          )}
-        </AnimatePresence>
+        {isMenuOpen && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-40 bg-black/50 backdrop-blur-xs transition-opacity"
+          />
+        )}
       </nav>
       <div className="h-24 md:h-28" />
     </>

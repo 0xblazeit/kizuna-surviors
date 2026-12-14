@@ -1,58 +1,56 @@
 "use client";
 
-import React from "react";
+import { Eye, Key, PawPrint } from "@phosphor-icons/react";
 import AnimateWizardWeapon from "./AnimateWizardWeapon";
-import { Key, Eye, PawPrint } from "@phosphor-icons/react";
 
 export function AccessDenied() {
   return (
-    <div className="p-4 max-w-full text-white rounded-xl backdrop-blur-xs bg-black/65">
-      <div className="px-4 py-8 mx-auto max-w-2xl text-center">
-        <p className="text-2xl leading-relaxed text-white">
-          The path forward is treacherous for those unprepared. To survive, one must arm themselves with the tools
-          forged on the Shape blockchain. Only then can one hope to stand strong against the relentless horde and emerge
-          victorious.
+    <section
+      aria-label="Arena access instructions"
+      className="w-full max-w-2xl rounded-xl border border-white/15 bg-black/65 p-6 text-white backdrop-blur-xs"
+    >
+      <div className="mx-auto text-center space-y-4">
+        <p className="text-xl leading-relaxed text-white md:text-2xl">
+          The path forward is treacherous for those unprepared. Connect your wallet to enter the arena, and hold Shape
+          L2 NFTs to unlock bonus weapons against the horde.
         </p>
-        <p className="text-2xl leading-relaxed text-white">
-          Equip eligible NFTs to your connected wallet to start fighting against the horde.
-        </p>
-        <p className="flex flex-col gap-2 justify-center items-center text-2xl leading-relaxed text-white">
-          <span className="flex gap-1 items-center">
-            <PawPrint className="w-6 h-6" />
+        <ul className="flex flex-col items-center justify-center gap-2 text-xl leading-relaxed text-white md:text-2xl">
+          <li className="flex items-center gap-2">
+            <PawPrint className="h-6 w-6 text-[#f39c12]" aria-hidden="true" />
             <a
-              className="text-white underline"
+              className="text-white underline underline-offset-4 hover:text-[#f39c12]"
               href="https://highlight.xyz/mint/shape:0xb96f9C2345395Aa7b1A3f3984e398436457e5561"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
-              Shapecraft Survivors Genesis
+              ShapeCraft Survivors Genesis
             </a>
-          </span>
-          <span className="flex gap-1 items-center">
-            <Key className="w-6 h-6" />
+          </li>
+          <li className="flex items-center gap-2">
+            <Key className="h-6 w-6 text-[#f39c12]" aria-hidden="true" />
             <a
-              className="text-white underline"
+              className="text-white underline underline-offset-4 hover:text-[#f39c12]"
               href="https://highlight.xyz/mint/shape:0x05aA491820662b131d285757E5DA4b74BD0F0e5F:31b18ae4b8b0b0be466ec33560d51935"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               ShapeCraft Key
             </a>
-          </span>
-          <span className="flex gap-1 items-center">
-            <Eye className="w-6 h-6" />
+          </li>
+          <li className="flex items-center gap-2">
+            <Eye className="h-6 w-6 text-[#f39c12]" aria-hidden="true" />
             <a
-              className="text-white underline"
+              className="text-white underline underline-offset-4 hover:text-[#f39c12]"
               href="https://highlight.xyz/mint/shape:0xF3851e1b7824BD920350E6Fe9B890bb76d01C9f7"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               Awakened
             </a>
-          </span>
-        </p>
+          </li>
+        </ul>
       </div>
       <AnimateWizardWeapon />
-    </div>
+    </section>
   );
 }
