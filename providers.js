@@ -3,20 +3,28 @@
 import { PrivyProvider } from "@privy-io/react-auth";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
-import PlausibleProvider from "next-plausible";
 
 export function Providers({ children }) {
-  const [queryClient] = useState(() => new QueryClient({}));
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            staleTime: 60_000,
+            gcTime: 5 * 60_000,
+            refetchOnWindowFocus: false,
+            retry: 1,
+          },
+        },
+      }),
+  );
 
   const privyAppId = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
-  const domain = process.env.NEXT_PUBLIC_DOMAIN;
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "");
+  const logoUrl = appUrl ? `${appUrl}/ss-logo-stacked.png` : "/ss-logo-stacked.png";
 
   if (!privyAppId) {
-    throw new Error("NEXT_PUBLIC_PRIVY_APP_ID is not set in the environment variables");
-  }
-
-  if (!domain) {
-    throw new Error("NEXT_PUBLIC_DOMAIN is not set in the environment variables");
+    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
   }
 
   return (
@@ -26,13 +34,10 @@ export function Providers({ children }) {
         appearance: {
           theme: "dark",
           accentColor: "#f39c12",
-          logo:
-            process.env.NODE_ENV === "development"
-              ? "http://localhost:3000/ss-logo-stacked.png"
-              : `${process.env.NEXT_PUBLIC_APP_URL}/ss-logo-stacked.png`,
+          logo: logoUrl,
         },
         embeddedWallets: {
-          createOnLogin: "users-without-wallets", // defaults to 'off'
+          createOnLogin: "users-without-wallets",
         },
       }}
     >

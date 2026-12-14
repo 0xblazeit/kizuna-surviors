@@ -1,26 +1,55 @@
 "use server";
-import { db } from "../db";
-import { accountTable } from "../db/schema";
+
+import { db } from "@/db";
+import { accountTable } from "@/db/schema";
+import { authActionLimiter, verifyAccessToken } from "@/lib/server-auth";
 
 /**
- * Inserts a new login record into the account table
- * @param {string} userName - The user's username
- * @param {string} profileImage - The URL of the user's avatar
- * @param {string} walletAddress - The user's wallet address
- * @throws {Error} If the insertion fails
+ * Inserts or updates the authenticated user's account record using
+ * server-verified Privy identity data (never client-supplied fields).
+ *
+ * @param {string} accessToken - Privy access token from getAccessToken()
+ * @returns {Promise<{success: boolean, error?: string}>}
  */
-export async function insertNewLogin(userName, profileImage, walletAddress) {
+export async function insertNewLogin(accessToken) {
+  const auth = await verifyAccessToken(accessToken);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
+  const rate = authActionLimiter.check(auth.userId);
+  if (!rate.allowed) {
+    return { success: false, error: "Too many requests" };
+  }
+
+  const { accountKey, walletAddress, profileImage } = auth.identity;
+  if (!accountKey || !walletAddress) {
+    return { success: false, error: "Verified wallet is required" };
+  }
+
   try {
-    // Keep original casing for userName to match update function
-    const newLogin = await db.insert(accountTable).values({
-      userName,
-      profileImage,
-      walletAddress,
-    });
-    console.log("New login inserted!", userName);
-    return newLogin;
-  } catch (error) {
-    console.error("Error inserting new login:", error);
-    throw new Error(error?.message || "Failed to insert new login");
+    const now = new Date().toISOString();
+    await db
+      .insert(accountTable)
+      .values({
+        userName: accountKey,
+        profileImage: profileImage || "",
+        walletAddress,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: accountTable.userName,
+        set: {
+          profileImage: profileImage || "",
+          walletAddress,
+          updatedAt: now,
+        },
+      });
+
+    return { success: true };
+  } catch {
+    console.error("Failed to record authenticated login");
+    return { success: false, error: "Failed to save account" };
   }
 }

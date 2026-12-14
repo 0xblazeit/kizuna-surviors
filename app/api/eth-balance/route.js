@@ -1,47 +1,51 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createAlchemyWeb3 } from "@alch/alchemy-web3";
-
-const MOCK_BALANCE = "69.6969"; // Mock balance returned on error
+import { NextResponse } from "next/server";
+import { fetchEthBalance } from "@/lib/alchemy";
+import { alchemyLimiter, authenticateRequest } from "@/lib/server-auth";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 0;
 
 export async function GET(req) {
-  const walletAddress = req.nextUrl.searchParams.get("wallet");
+  const auth = await authenticateRequest(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
 
-  if (!walletAddress) {
+  const rate = alchemyLimiter.check(`bal:${auth.userId}`);
+  if (!rate.allowed) {
     return NextResponse.json(
-      { error: "Wallet address is required" },
-      { status: 400 }
+      { error: "Too many balance requests" },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rate.retryAfterSec),
+          "Cache-Control": "no-store",
+        },
+      },
     );
   }
 
-  const apiKey = process.env.ALCHEMY_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: "API key not configured" },
-      { status: 500 }
-    );
+  const walletAddress = auth.identity.walletAddress;
+  if (!walletAddress) {
+    return NextResponse.json({ error: "No verified wallet attached to account" }, { status: 400 });
   }
 
   try {
-    const web3 = createAlchemyWeb3(
-      `https://shape-mainnet.g.alchemy.com/v2/${apiKey}`
-    );
-
-    const balance = await web3.eth.getBalance(walletAddress);
-    const balanceEth = web3.utils.fromWei(balance, "ether");
-
+    const balance = await fetchEthBalance(walletAddress);
     return NextResponse.json(
-      { balance: Number(balanceEth).toFixed(4) },
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
+      { balance },
+      {
+        status: 200,
+        headers: { "Cache-Control": "private, max-age=30" },
+      },
     );
-  } catch (error) {
-    console.error("Error fetching wallet balance:", error);
-    console.warn("Returning mock balance for development");
+  } catch {
+    console.error("Failed to fetch wallet ETH balance from RPC");
     return NextResponse.json(
-      { balance: MOCK_BALANCE },
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
+      { error: "Unable to fetch wallet balance" },
+      {
+        status: 502,
+        headers: { "Cache-Control": "no-store" },
+      },
     );
   }
 }

@@ -1,100 +1,106 @@
 import { NextResponse } from "next/server";
-import { db } from "../../../db";
-import { gameStats } from "../../../db/schema";
-import { PrivyClient } from "@privy-io/server-auth";
+import { db } from "@/db";
+import { gameStats } from "@/db/schema";
+import { authenticateRequest, gameOverLimiter, gameRunReplayGuard, verifyGameSessionToken } from "@/lib/server-auth";
+import { validateGameOverPayload } from "@/lib/validation";
 
-// Initialize Privy client
-const privy = new PrivyClient(process.env.NEXT_PUBLIC_PRIVY_APP_ID, process.env.PRIVY_APP_SECRET);
+export const dynamic = "force-dynamic";
 
-export async function GET() {
-  try {
-    return NextResponse.json({ message: "Game over data retrieved successfully" }, { status: 200 });
-  } catch (error) {
-    console.error("GET Error:", error);
-    return NextResponse.json({ error: "Failed to retrieve game over data" }, { status: 500 });
-  }
-}
+const MAX_BODY_BYTES = 8 * 1024;
 
 export async function POST(request) {
-  try {
-    console.log("GAME OVER RESULTS RECEIVED");
-    const data = await request.json();
+  // Authenticate before reading or parsing the request body
+  const auth = await authenticateRequest(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
 
-    const authHeader = request.headers.get("authorization");
-    if (!authHeader) {
-      return NextResponse.json({ error: "No authorization header" }, { status: 401 });
-    }
-
-    // Extract the token (remove 'Bearer ' prefix if present)
-    const token = authHeader.replace("Bearer ", "");
-    // Verify the user's token
-    const { userId } = await privy.verifyAuthToken(token);
-
-    if (!userId) {
-      return NextResponse.json({ error: "Invalid token" }, { status: 401 });
-    }
-    console.log("PRIVY SERVER AUTH VALIDATED - END");
-
-    // Convert UTC timestamp to EST
-    const utcDate = new Date(data.timestamp);
-    const estDate = new Date(
-      utcDate.toLocaleString("en-US", {
-        timeZone: "America/New_York",
-      })
+  const rate = gameOverLimiter.check(auth.userId);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many submissions" },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rate.retryAfterSec),
+          "Cache-Control": "no-store",
+        },
+      },
     );
+  }
 
-    // Format the EST date in a readable format
-    const formattedDate = estDate.toLocaleString("en-US", {
-      timeZone: "America/New_York",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    });
+  const { walletAddress, username, profileImage } = auth.identity;
+  if (!walletAddress) {
+    return NextResponse.json({ error: "Verified wallet is required" }, { status: 400 });
+  }
 
-    // Log the received data with formatted timestamp
-    console.log("Game Over Stats Received:");
-    console.log("Gold:", data.gold);
-    console.log("Kills:", data.kills);
-    console.log("Wave Number:", data.waveNumber);
-    console.log("Time Alive:", data.timeAlive);
-    console.log("Timestamp (EST):", formattedDate);
-    console.log("User Address:", data.userAddress);
-    console.log("Username:", data.username);
-    console.log("Profile Image:", data.profileImage);
-    console.log("Time Alive MS:", data.timeAliveMS);
-    // Save the data to the database
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+  }
+
+  let body;
+  try {
+    const rawText = await request.text();
+    if (rawText.length > MAX_BODY_BYTES) {
+      return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+    }
+    body = JSON.parse(rawText);
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  const session = verifyGameSessionToken(body?.sessionToken, auth.userId);
+  if (!session.ok) {
+    return NextResponse.json({ error: session.error }, { status: 400 });
+  }
+
+  if (!gameRunReplayGuard.consume(session.runId)) {
+    return NextResponse.json({ error: "Game run already submitted" }, { status: 409 });
+  }
+
+  const validation = validateGameOverPayload(body, {
+    sessionStartedAt: session.startedAt,
+  });
+  if (!validation.ok) {
+    return NextResponse.json({ error: validation.error }, { status: 400 });
+  }
+
+  const { gold, kills, waveNumber, timeAlive, timeAliveMS } = validation.value;
+  const createdAt = new Date().toISOString();
+
+  try {
     await db.insert(gameStats).values({
-      gold: data.gold,
-      kills: data.kills,
-      waveNumber: data.waveNumber,
-      timeAlive: data.timeAlive,
-      timeAliveMS: data.timeAliveMS,
-      timestamp: formattedDate,
-      username: data.username,
-      walletAddress: data.userAddress,
-      profileImage: data.profileImage,
+      gold,
+      kills,
+      waveNumber,
+      timeAlive,
+      timeAliveMS,
+      createdAt,
+      username,
+      walletAddress,
+      profileImage,
     });
 
     return NextResponse.json(
       {
         message: "Game over data saved successfully",
         data: {
-          gold: data.gold,
-          kills: data.kills,
-          waveNumber: data.waveNumber,
-          timeAlive: data.timeAlive,
-          timeAliveMS: data.timeAliveMS,
-          timestamp: formattedDate,
+          gold,
+          kills,
+          waveNumber,
+          timeAlive,
+          timeAliveMS,
+          createdAt,
         },
       },
-      { status: 200 }
+      { status: 200, headers: { "Cache-Control": "no-store" } },
     );
-  } catch (error) {
-    console.error("POST Error:", error);
-    return NextResponse.json({ error: "Failed to save game over data" }, { status: 500 });
+  } catch {
+    console.error("Failed to persist game over stats");
+    return NextResponse.json(
+      { error: "Failed to save game over data" },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
   }
 }

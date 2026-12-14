@@ -1,71 +1,55 @@
-import { createAlchemyWeb3 } from "@alch/alchemy-web3";
 import { NextResponse } from "next/server";
+import { fetchWalletNfts } from "@/lib/alchemy";
+import { alchemyLimiter, authenticateRequest } from "@/lib/server-auth";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 0;
-
-const SHAPE_CRAFT_KEY_CONTRACT = "0x05aA491820662b131d285757E5DA4b74BD0F0e5F";
 
 export async function GET(req) {
-  const walletAddress = req.nextUrl.searchParams.get("wallet");
+  const auth = await authenticateRequest(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
 
-  if (!walletAddress) {
+  const rate = alchemyLimiter.check(`nft:${auth.userId}`);
+  if (!rate.allowed) {
     return NextResponse.json(
-      { error: "Wallet address is required" },
-      { status: 400 }
+      { error: "Too many NFT requests" },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rate.retryAfterSec),
+          "Cache-Control": "no-store",
+        },
+      },
     );
   }
 
-  const apiKey = process.env.ALCHEMY_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: "API key not configured" },
-      { status: 500 }
-    );
+  const walletAddress = auth.identity.walletAddress;
+  if (!walletAddress) {
+    return NextResponse.json({ error: "No verified wallet attached to account" }, { status: 400 });
   }
 
   try {
-    const web3 = createAlchemyWeb3(
-      `https://shape-mainnet.g.alchemy.com/v2/${apiKey}`
-    );
-
-    // Get all NFTs for the wallet
-    const nfts = await web3.alchemy.getNfts({
-      owner: walletAddress,
-      withMetadata: true, // Include token metadata
-    });
-
-    // Transform the response to include only necessary data
-    const formattedNfts = nfts.ownedNfts.map((nft) => ({
-      contractAddress: nft.contract.address,
-      tokenId: nft.id.tokenId,
-      title: nft.title,
-      description: nft.description,
-      tokenType: nft.id.tokenMetadata?.tokenType, // ERC721 or ERC1155
-      image: nft.metadata?.image || nft.metadata?.image_url,
-      collectionName: nft.contract.name,
-    }));
-
-    // Add Shape Craft Key holder check
-    const isShapeCraftKeyHolder = nfts.ownedNfts.some(
-      (nft) =>
-        nft.contract.address.toLowerCase() ===
-        SHAPE_CRAFT_KEY_CONTRACT.toLowerCase()
-    );
-
+    const result = await fetchWalletNfts(walletAddress);
     return NextResponse.json(
       {
-        totalCount: nfts.totalCount,
-        nfts: formattedNfts,
-        isShapeCraftKeyHolder,
+        totalCount: result.totalCount,
+        nfts: result.nfts,
+        isShapeCraftKeyHolder: result.isShapeCraftKeyHolder,
       },
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
+      {
+        status: 200,
+        headers: { "Cache-Control": "private, max-age=60" },
+      },
     );
-  } catch (error) {
-    console.error("Error fetching NFTs:", error);
+  } catch {
+    console.error("Failed to fetch wallet NFTs");
     return NextResponse.json(
       { error: "Failed to fetch NFTs" },
-      { status: 500 }
+      {
+        status: 502,
+        headers: { "Cache-Control": "no-store" },
+      },
     );
   }
 }

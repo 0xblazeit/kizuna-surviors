@@ -1,37 +1,65 @@
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 0;
 
-/**
- * @typedef {Object} EthPriceData
- * @property {number} price - Current ETH price in USD
- * @property {number} changePercent24h - 24-hour price change percentage
- * @property {number} changePercent1h - 1-hour price change percentage
- */
+const PRICE_CACHE_TTL_MS = 60_000;
+const FETCH_TIMEOUT_MS = 5_000;
+
+let cachedPrice = null;
 
 export async function GET() {
+  const now = Date.now();
+  if (cachedPrice && cachedPrice.expiresAt > now) {
+    return NextResponse.json(cachedPrice.value, {
+      status: 200,
+      headers: {
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+      },
+    });
+  }
+
   try {
     const response = await fetch("https://min-api.cryptocompare.com/data/pricemultifull?fsyms=ETH&tsyms=USD", {
-      next: { revalidate: 0 },
+      cache: "no-store",
       headers: {
         Accept: "application/json",
       },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
 
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      return NextResponse.json({ error: "Failed to fetch price" }, { status: 502 });
     }
 
     const data = await response.json();
+    const usd = data?.RAW?.ETH?.USD;
+    const price = Number(usd?.PRICE);
+    const changePercent24h = Number(usd?.CHANGEPCT24HOUR);
+    const changePercent1h = Number(usd?.CHANGEPCTHOUR);
 
-    return NextResponse.json({
-      price: data.RAW.ETH.USD.PRICE,
-      changePercent24h: data.RAW.ETH.USD.CHANGEPCT24HOUR,
-      changePercent1h: data.RAW.ETH.USD.CHANGEPCTHOUR,
+    if (!Number.isFinite(price) || price <= 0) {
+      return NextResponse.json({ error: "Invalid price payload" }, { status: 502 });
+    }
+
+    const value = {
+      price,
+      changePercent24h: Number.isFinite(changePercent24h) ? changePercent24h : 0,
+      changePercent1h: Number.isFinite(changePercent1h) ? changePercent1h : 0,
+    };
+
+    cachedPrice = {
+      value,
+      expiresAt: now + PRICE_CACHE_TTL_MS,
+    };
+
+    return NextResponse.json(value, {
+      status: 200,
+      headers: {
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+      },
     });
-  } catch (error) {
-    console.error("Error fetching ETH price:", error);
-    return NextResponse.json({ error: "Failed to fetch price" }, { status: 500 });
+  } catch {
+    console.error("Error fetching ETH price");
+    return NextResponse.json({ error: "Failed to fetch price" }, { status: 502 });
   }
 }

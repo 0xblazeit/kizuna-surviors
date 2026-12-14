@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { accountTable } from "@/db/schema";
@@ -6,15 +7,23 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const result = await db.select().from(accountTable).all();
-    const count = result.length;
-    console.log("Number of rows accountTable:", count);
+    const [result] = await db
+      .select({
+        count: sql`cast(count(*) as integer)`,
+      })
+      .from(accountTable);
 
-    const response = NextResponse.json({ count });
-    response.headers.set("Cache-Control", "no-store, max-age=0");
-    return response;
-  } catch (error) {
-    console.error("Error fetching member count:", error);
-    return NextResponse.json({ error: error?.message || "Failed to fetch member count" }, { status: 500 });
+    return NextResponse.json(
+      { count: result?.count ?? 0 },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+        },
+      },
+    );
+  } catch {
+    console.error("Failed to fetch member count");
+    return NextResponse.json({ error: "Failed to fetch member count" }, { status: 500 });
   }
 }

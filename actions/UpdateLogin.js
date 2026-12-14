@@ -1,37 +1,55 @@
 "use server";
-import { eq, sql } from "drizzle-orm";
+
 import { db } from "@/db";
 import { accountTable } from "@/db/schema";
+import { authActionLimiter, verifyAccessToken } from "@/lib/server-auth";
 
 /**
- * Updates an existing user's login information
- * @param {string} userName - The user's username
- * @param {string} profileImage - The URL of the user's profile image
- * @param {string} walletAddress - The user's wallet address
- * @returns {Promise<{success: boolean, error?: string|Error}>} Result of the update operation
+ * Syncs the authenticated user's account record using server-verified
+ * Privy identity data (never client-supplied fields).
+ *
+ * @param {string} accessToken - Privy access token from getAccessToken()
+ * @returns {Promise<{success: boolean, error?: string}>}
  */
-export async function updateExistingLogin(userName, profileImage, walletAddress) {
+export async function updateExistingLogin(accessToken) {
+  const auth = await verifyAccessToken(accessToken);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
+  const rate = authActionLimiter.check(auth.userId);
+  if (!rate.allowed) {
+    return { success: false, error: "Too many requests" };
+  }
+
+  const { accountKey, walletAddress, profileImage } = auth.identity;
+  if (!accountKey || !walletAddress) {
+    return { success: false, error: "Verified wallet is required" };
+  }
+
   try {
-    // Remove username normalization to match exact casing
-    const result = await db
-      .update(accountTable)
-      .set({
-        profileImage,
+    const now = new Date().toISOString();
+    await db
+      .insert(accountTable)
+      .values({
+        userName: accountKey,
+        profileImage: profileImage || "",
         walletAddress,
-        updatedAt: sql`CURRENT_TIMESTAMP`,
+        createdAt: now,
+        updatedAt: now,
       })
-      .where(eq(accountTable.userName, userName))
-      .execute();
+      .onConflictDoUpdate({
+        target: accountTable.userName,
+        set: {
+          profileImage: profileImage || "",
+          walletAddress,
+          updatedAt: now,
+        },
+      });
 
-    if (result.rowsAffected === 0) {
-      console.log("No user found with username:", userName);
-      return { success: false, error: "User not found" };
-    }
-
-    console.log("Login info updated:", { userName, profileImage });
     return { success: true };
-  } catch (error) {
-    console.error("Error updating login:", error);
-    return { success: false, error: error?.message || "Failed to update login" };
+  } catch {
+    console.error("Failed to sync authenticated login");
+    return { success: false, error: "Failed to update account" };
   }
 }
